@@ -1,8 +1,10 @@
 
+import { sanitizePosSalePayload, commitPosSale } from './_lib/posSale.js';
 import { bumpRealtimeMeta, readStore, updateStore } from "./_lib/store.js";
 import { sanitizeOrderPatch } from "./_lib/storeSanitizers.js";
 import { toCustomerOrder } from "./_lib/customerOrders.js";
 import { readGuestSession } from "./_lib/guestSession.js";
+import { requireAdminCsrf, resolveAdminAuth } from "./_lib/adminAuth.js";
 import {
   consumeRateLimit,
   ensureCsrfCookie,
@@ -13,26 +15,30 @@ import {
   normalizeLine,
   parseCookies,
   requireJsonBody,
-  requireCsrf,
   resolveVersionedUserSession,
   setCommonSecurityHeaders,
   verifySignedToken,
 } from "./_lib/security.js";
 
-const ADMIN_COOKIE_NAME = "adriego_admin_session";
 const USER_COOKIE_NAME = "adriego_user_session";
 const ENDPOINT_NAME = "orders";
 const CANCELLED_STATUS = "Cancelado";
 const DEFAULT_ORDER_STATUS = "Pendiente";
+const ORDER_ALLOWED_TRANSITIONS = {
+  Pendiente: ["Confirmado", "Cancelado"],
+  Confirmado: ["Preparando", "Listo para retiro", "Cancelado"],
+  Preparando: ["Enviado", "Listo para retiro", "Cancelado"],
+  Enviado: ["Entregado"],
+  "Listo para retiro": ["Entregado", "Cancelado"],
+  Entregado: [],
+  Cancelado: [],
+};
 
-function getSessions(req) {
+
+function getUserSession(req) {
   const cookies = parseCookies(req.headers?.cookie || "");
-  const adminSecret = String(process.env.ADMIN_SESSION_SECRET || "").trim();
   const userSecret = String(process.env.USER_SESSION_SECRET || "").trim();
-  return {
-    adminSession: adminSecret ? verifySignedToken(cookies[ADMIN_COOKIE_NAME] || cookies.atelier_admin_session || "", adminSecret) : null,
-    userSession: userSecret ? verifySignedToken(cookies[USER_COOKIE_NAME] || cookies.atelier_user_session || "", userSecret) : null,
-  };
+  return userSecret ? verifySignedToken(cookies[USER_COOKIE_NAME] || cookies.atelier_user_session || "", userSecret) : null;
 }
 
 function normalizeOrderStatus(value = "") {
@@ -122,7 +128,7 @@ function applyOrderStockSync(draft = {}, order = {}, direction = "restore") {
       }
       return {
         ok: false,
-        message: `No se puede reactivar: falta el producto ${item.productId} en catalogo.`,
+        message: `No se puede reactivar: falta el producto ${item.productId} en catálogo.`,
       };
     }
 
@@ -226,8 +232,9 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { adminSession, userSession } = getSessions(req);
-  const isAdmin = Boolean(adminSession);
+  const adminAuth = await resolveAdminAuth(req);
+  const userSession = getUserSession(req);
+  const isAdmin = Boolean(adminAuth);
   const clientIp = getClientIp(req);
 
   const action = normalizeLine(req.query?.action || "list").toLowerCase();
@@ -282,7 +289,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+  if (!requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
   const mutateRateLimit = await consumeRateLimit("orders-mutate-admin-ip", clientIp, 50, 10 * 60 * 1000, {
     endpoint: ENDPOINT_NAME,
     ip: clientIp,
@@ -295,6 +302,52 @@ export default async function handler(req, res) {
 
   const body = requireJsonBody(req, res, { endpoint: ENDPOINT_NAME });
   if (!body) return;
+
+  if (action === "pos-create") {
+    const parsedSale = sanitizePosSalePayload(body);
+    if (!parsedSale.ok) {
+      res.status(400).json({ ok: false, code: "INVALID_POS_SALE", message: parsedSale.message });
+      return;
+    }
+
+    let createdOrder = null;
+    let stockEvents = [];
+    let replayed = false;
+    let mutationError = null;
+    let nextStore;
+    try {
+      nextStore = await updateStore((draft) => {
+        const result = commitPosSale(draft, parsedSale.value, rebuildProductStockBySize);
+        mutationError = result.error || null;
+        if (mutationError) return draft;
+        createdOrder = result.order;
+        stockEvents = result.events;
+        replayed = result.replayed;
+        if (!replayed) bumpRealtimeMeta(draft, ["catalog", "orders"]);
+        return draft;
+      });
+    } catch {
+      res.status(503).json({ ok: false, code: "POS_TRANSACTION_FAILED", message: "No se pudo registrar la venta. No se descontó stock ni se creó el pedido." });
+      return;
+    }
+
+    if (mutationError) {
+      res.status(mutationError.status).json({ ok: false, code: mutationError.code, message: mutationError.message });
+      return;
+    }
+
+    res.status(replayed ? 200 : 201).json({
+      ok: true,
+      order: createdOrder,
+      stockEvent: stockEvents[0] || null,
+      stockEvents,
+      replayed,
+      catalogVersion: Number(nextStore?.meta?.realtime?.catalogVersion || 0),
+      orderHistory: Array.isArray(nextStore?.orders) ? nextStore.orders : [],
+    });
+    return;
+  }
+
   if (action === "delete-many") {
     // OWASP Authorization Cheat Sheet: privileged deletion is checked server-side
     // above, including CSRF. Bound and validate the whole batch before mutation.
@@ -357,6 +410,10 @@ export default async function handler(req, res) {
         const currentStatus = normalizeOrderStatus(order.status);
         const requestedStatus = patch.status ? normalizeOrderStatus(patch.status) : currentStatus;
         const nextStatus = requestedStatus || currentStatus;
+        if (patch.status && nextStatus !== currentStatus && !ORDER_ALLOWED_TRANSITIONS[currentStatus]?.includes(nextStatus)) {
+          mutateError = "La transición de estado solicitada no está permitida para este pedido.";
+          return order;
+        }
         const fallbackReservationState = currentStatus === CANCELLED_STATUS ? "released" : "reserved";
         const currentReservation = normalizeStockReservation(order.stockReservation, fallbackReservationState);
         const patchIncludesStatus = Object.prototype.hasOwnProperty.call(patch, "status");
@@ -371,7 +428,7 @@ export default async function handler(req, res) {
           }
           if (syncResult.touched) {
             shouldBumpCatalog = true;
-            responseMessage = "Pedido cancelado y stock reintegrado automaticamente.";
+            responseMessage = "Pedido cancelado y stock reintegrado automáticamente.";
           } else if (!responseMessage) {
             responseMessage = "Pedido cancelado sin ajustes de stock pendientes.";
           }

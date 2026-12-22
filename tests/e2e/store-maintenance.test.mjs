@@ -42,6 +42,14 @@ test("maintenance is persistent, protected, and blocks new orders without losing
     assert.equal((await call(catalog, { maintenanceSettings: { enabled: true } }, { action: "sync-maintenance" })).statusCode, 401);
     assert.equal((await call(catalog, { maintenanceSettings: { enabled: true } }, { action: "sync-maintenance", cookie: `adriego_admin_session=${admin}`, withCsrf: false })).statusCode, 403);
     assert.equal((await save("true")).statusCode, 400);
+    const beforeInvalidGeneralSave = await readStore();
+    assert.equal((await call(catalog, {
+      data: { products: beforeInvalidGeneralSave.products, storeSettings: { shippingSettings: { localShippingCost: 1 } } },
+      updateMaintenanceSettings: true,
+      writeProtocol: 2,
+      baseCatalogVersion: beforeInvalidGeneralSave.meta.realtime.catalogVersion,
+    }, { action: "sync", cookie: `adriego_admin_session=${admin}` })).statusCode, 400);
+    assert.equal((await readStore()).storeSettings.shippingSettings.localShippingCost, 7);
     const response = await save(true);
     assert.equal(response.statusCode, 200);
     const state = await readStore();
@@ -61,6 +69,28 @@ test("maintenance is persistent, protected, and blocks new orders without losing
     assert.equal(updated.products[1].variants[0].stock, 3);
     assert.equal((await call(catalog, { contactSettings: state.contactSettings, storeSettings: { maintenanceSettings: { enabled: false } } }, { action: "sync-contact", cookie: `adriego_admin_session=${admin}` })).statusCode, 200);
     assert.equal((await readStore()).storeSettings.maintenanceSettings.enabled, true);
+  });
+  await t.test("an explicit general settings save persists shipping and maintenance together", async () => {
+    const before = await readStore();
+    const response = await call(catalog, {
+      data: {
+        products: before.products,
+        contactSettings: before.contactSettings,
+        storeSettings: {
+          ...before.storeSettings,
+          shippingSettings: { ...before.storeSettings.shippingSettings, localShippingCost: 9 },
+          maintenanceSettings: { enabled: false, title: "Tienda abierta" },
+        },
+      },
+      updateMaintenanceSettings: true,
+      writeProtocol: 2,
+      baseCatalogVersion: before.meta.realtime.catalogVersion,
+    }, { action: "sync", cookie: `adriego_admin_session=${admin}` });
+    assert.equal(response.statusCode, 200);
+    const persisted = await readStore();
+    assert.equal(persisted.storeSettings.shippingSettings.localShippingCost, 9);
+    assert.equal(persisted.storeSettings.maintenanceSettings.enabled, false);
+    await save(true);
   });
   const request = { guestCheckout: true, cart: [{ id: "p1", color: "Rojo", size: "M", quantity: 1 }], idempotencyKey: randomUUID(), paymentMethod: "card_link", delivery: { type: "pickup", fullName: "Invitada de prueba", phone: "0991234567" } };
   await t.test("paused checkout returns retry guidance and changes no inventory", async () => {
@@ -112,4 +142,57 @@ test("default maintenance remains off and malformed map URLs never become an ifr
   assert.equal(normalizeMaintenanceSettings({ enabled: true, title: "" }).title, "Volvemos pronto");
   for (const url of ["javascript:alert(1)", "https://google.com.evil.test/maps", "https://evil.test/maps", "https://user:pass@www.google.com/maps", "http://www.google.com/maps"]) assert.equal(resolvePickupLocation({ mapsEmbedUrl: url }).mapsEmbedUrl, "");
   assert.match(resolvePickupLocation({ address: "Retiro & local" }).mapsLink, /query=Retiro%20%26%20local/);
+});
+
+test("coupon and inventory saves survive a fresh read and reject stale versions", async () => {
+  await updateStore((draft) => {
+    draft.products = [{ id: "p-stock", name: "Chompa", isPublic: true, price: 35, variants: [{ uid: "v-stock", color: "Negro", size: "M", stock: 4 }] }];
+    draft.coupons = [];
+    draft.physicalStockEvents = [];
+    return draft;
+  });
+  const initial = await readStore();
+  const coupon = { id: "coupon-save-test", code: "TEST10", discountType: "percentage", discountValue: 10, active: true };
+  const couponResponse = await call(catalog, {
+    data: { products: initial.products, coupons: [coupon], contactSettings: initial.contactSettings, storeSettings: initial.storeSettings },
+    writeProtocol: 2,
+    baseCatalogVersion: initial.meta.realtime.catalogVersion,
+  }, { action: "sync", cookie: `adriego_admin_session=${admin}` });
+  assert.equal(couponResponse.statusCode, 200);
+  assert.equal(couponResponse.payload.data.coupons[0].code, "TEST10");
+  const afterCoupon = await readStore();
+  assert.equal(afterCoupon.coupons[0].code, "TEST10");
+  assert.equal(afterCoupon.products[0].variants[0].stock, 4);
+
+  const movement = {
+    id: "mov-save-test", productId: "p-stock", productName: "Chompa",
+    color: "Negro", size: "M", delta: 2, previousStock: 4, nextStock: 6,
+    reason: "Reposición", source: "admin", status: "active", createdAt: new Date().toISOString(),
+  };
+  const products = afterCoupon.products.map((product) => ({
+    ...product,
+    variants: product.variants.map((variant) => ({ ...variant, stock: 6 })),
+  }));
+  const inventoryResponse = await call(catalog, {
+    data: { products, coupons: afterCoupon.coupons, contactSettings: afterCoupon.contactSettings, storeSettings: afterCoupon.storeSettings, inventoryMovement: movement },
+    writeProtocol: 2,
+    baseCatalogVersion: afterCoupon.meta.realtime.catalogVersion,
+  }, { action: "sync", cookie: `adriego_admin_session=${admin}` });
+  assert.equal(inventoryResponse.statusCode, 200);
+  assert.equal(inventoryResponse.payload.data.products[0].variants[0].stock, 6);
+  assert.ok(inventoryResponse.payload.data.physicalStockEvents.some((event) => event.id === movement.id));
+  const afterInventory = await readStore();
+  assert.equal(afterInventory.products[0].variants[0].stock, 6);
+  assert.ok(afterInventory.physicalStockEvents.some((event) => event.id === movement.id));
+  assert.equal(afterInventory.coupons[0].code, "TEST10");
+
+  const staleResponse = await call(catalog, {
+    data: { products: initial.products, coupons: [], contactSettings: initial.contactSettings, storeSettings: initial.storeSettings },
+    writeProtocol: 2,
+    baseCatalogVersion: initial.meta.realtime.catalogVersion,
+  }, { action: "sync", cookie: `adriego_admin_session=${admin}` });
+  assert.equal(staleResponse.statusCode, 409);
+  const afterConflict = await readStore();
+  assert.equal(afterConflict.products[0].variants[0].stock, 6);
+  assert.equal(afterConflict.coupons[0].code, "TEST10");
 });

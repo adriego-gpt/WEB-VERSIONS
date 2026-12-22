@@ -39,6 +39,7 @@ const [
   { default: csrfTokenHandler },
   { default: userAuthHandler },
   { default: adminSessionHandler },
+  { default: adminPushHandler },
   { default: catalogStateHandler },
   { default: checkoutOrderHandler },
   { default: ordersHandler },
@@ -48,11 +49,13 @@ const [
   importFromProject("api/csrf-token.js"),
   importFromProject("api/user-auth.js"),
   importFromProject("api/admin-session.js"),
+  importFromProject("api/_lib/adminPush.js"),
   importFromProject("api/catalog-state.js"),
   importFromProject("api/checkout-order.js"),
   importFromProject("api/orders.js"),
   importFromProject("api/coupon-preview.js")
 ]);
+const { sendExpoOrderNotification } = await importFromProject("api/_lib/notifications.js");
 
 function createMockResponse() {
   const headers = new Map();
@@ -434,6 +437,107 @@ test("Security Contracts", async (t) => {
     });
     const newCatalogData = verifyResp.jsonBody?.data;
     assert.equal(newCatalogData.products[0].price, 10, "Price should NOT be updated by obsolete version request");
+  });
+
+  await t.test("4b. POS commits order, stock and event together", async () => {
+    const before = await readStore();
+    const product = before.products.find((entry) => entry?.variants?.some((variant) => Number(variant.stock) > 0));
+    const variant = product?.variants?.find((entry) => Number(entry.stock) > 0);
+    assert.ok(product && variant, "Fixture requires an in-stock product variant");
+    const previousStock = Number(variant.stock);
+    const response = await callApi(ordersHandler, {
+      method: "POST", query: { action: "pos-create" }, cookieJar: adminCookies, csrfToken: adminCsrf,
+      json: { productId: product.id, color: variant.color, size: variant.size, quantity: 1, paymentMethod: "cash", deliveryType: "pickup", customerName: "Venta de prueba" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.match(response.jsonBody?.order?.code || "", /^ADR-POS-/);
+    assert.equal(response.jsonBody?.stockEvent?.nextStock, previousStock - 1);
+
+    const after = await readStore();
+    const storedOrder = after.orders.find((entry) => entry.id === response.jsonBody.order.id);
+    const storedVariant = after.products.find((entry) => entry.id === product.id)
+      ?.variants?.find((entry) => entry.color === variant.color && entry.size === variant.size);
+    assert.ok(storedOrder, "POS order must be persisted");
+    assert.equal(Number(storedVariant?.stock), previousStock - 1, "POS stock decrement must be committed with the order");
+    assert.ok(after.physicalStockEvents.some((entry) => entry.id === response.jsonBody.stockEvent.id), "POS inventory event must be persisted");
+
+    // Restore the isolated fixture so later customer-order assertions keep their
+    // original ownership and idempotency assumptions.
+    await updateStore(() => before);
+  });
+
+  await t.test("4c. Admin push token is Bearer-protected, follows session rotation and is removed at logout", async () => {
+    const mobileLogin = await callApi(adminSessionHandler, {
+      method: "POST",
+      query: { action: "login" },
+      extraHeaders: { "x-client-type": "adriego-admin-android" },
+      json: { identifier: ADMIN_IDENTIFIER, password: ADMIN_PASSWORD },
+    });
+    assert.equal(mobileLogin.statusCode, 200);
+    let mobileToken = mobileLogin.jsonBody.mobileToken;
+    assert.ok(mobileToken);
+
+    const withoutAuth = await callApi(adminPushHandler, {
+      method: "POST",
+      json: { action: "register", token: "ExpoPushToken[Abcdef1234567890]" },
+    });
+    assert.equal(withoutAuth.statusCode, 401);
+
+    const aliasWithoutAuth = await callApi(adminSessionHandler, {
+      method: "POST", query: { action: "push" },
+      json: { action: "register", token: "ExpoPushToken[Abcdef1234567890]" },
+    });
+    assert.equal(aliasWithoutAuth.statusCode, 401);
+    const aliasWrongMethod = await callApi(adminSessionHandler, {
+      method: "GET", query: { action: "push" },
+    });
+    assert.equal(aliasWrongMethod.statusCode, 405);
+
+    const expoToken = "ExpoPushToken[Abcdef1234567890]";
+    const registered = await callApi(adminSessionHandler, {
+      method: "POST",
+      query: { action: "push" },
+      extraHeaders: { authorization: `Bearer ${mobileToken}` },
+      json: { action: "register", token: expoToken },
+    });
+    assert.equal(registered.statusCode, 200);
+    assert.equal((await readStore()).meta.adminPushDevices.length, 1);
+
+    const rotated = await callApi(adminSessionHandler, {
+      method: "POST",
+      query: { action: "touch" },
+      extraHeaders: { authorization: `Bearer ${mobileToken}` },
+      json: {},
+    });
+    assert.equal(rotated.statusCode, 200);
+    mobileToken = rotated.jsonBody.mobileToken;
+    const activeSessionHash = (await readStore()).meta.adminMobileSessions.at(-1).hash;
+    assert.equal((await readStore()).meta.adminPushDevices[0].sessionHash, activeSessionHash);
+
+    const originalFetch = globalThis.fetch;
+    let expoPayload = null;
+    globalThis.fetch = async (_url, options) => {
+      expoPayload = JSON.parse(options.body);
+      return new Response(JSON.stringify({ data: [{ status: "ok", id: "ticket-test" }] }), { status: 200 });
+    };
+    try {
+      const sent = await sendExpoOrderNotification({ id: "order-push-1", code: "ORDER-10001", total: 37.99 });
+      assert.equal(sent.sent, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.equal(expoPayload[0].title, "Nuevo pedido ORDER-10001");
+    assert.equal(expoPayload[0].data.orderId, "order-push-1");
+    assert.equal(expoPayload[0].channelId, "pedidos");
+
+    const removed = await callApi(adminSessionHandler, {
+      method: "POST",
+      query: { action: "logout" },
+      extraHeaders: { authorization: `Bearer ${mobileToken}` },
+      json: {},
+    });
+    assert.equal(removed.statusCode, 200);
+    assert.equal((await readStore()).meta.adminPushDevices.length, 0);
   });
 
   await t.test("legacy tabs cannot overwrite the catalog even with a current version", async () => {

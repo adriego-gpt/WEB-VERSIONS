@@ -31,7 +31,7 @@ export function getStoreSeo(store = {}, origin) {
   const absolute = (url, fallback) => new URL(url || fallback, `${origin}/`).href;
   const faviconUrl = absolute(settings.faviconUrl, "/adriego-icon.png");
   const logoUrl = absolute(settings.logoUrl, "/adriego-logo.png");
-  const imageUrl = absolute(settings.imageUrl, "/adriego-share.png");
+  const imageUrl = absolute(settings.imageUrl, "/adriego-share.jpg");
   return {
     brandName, title: settings.title || `${brandName} | Ropa, colores y tallas`,
     description: settings.description || SITE_DESCRIPTION.replaceAll("Adriego Store", () => brandName),

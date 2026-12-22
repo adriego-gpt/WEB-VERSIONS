@@ -5,7 +5,7 @@ export const FILE_SECURITY = {
 };
 
 export const PRODUCT_FORM_LIMITS = {
-  maxColors: 12,
+  maxColors: 20,
   maxImagesPerColor: 8,
   maxSizesPerColor: 20,
   maxFilterTags: 12,

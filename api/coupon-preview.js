@@ -1,5 +1,7 @@
 
 import { evaluateCoupon, normalizeCode, normalizeCouponList } from "../src/services/couponService.js";
+import { getReservedProducts } from "./_lib/checkoutReservations.js";
+import { readGuestSession } from "./_lib/guestSession.js";
 import { readStore } from "./_lib/store.js";
 import {
   consumeRateLimit,
@@ -159,7 +161,16 @@ export default async function handler(req, res) {
   const rawCart = Array.isArray(body?.cart) ? body.cart : [];
 
   const store = await readStore();
-  const products = Array.isArray(store.products) ? store.products : [];
+  const session = verifyUserSession(req);
+  const sessionUser = resolveVersionedUserSession(store.users, session);
+  // Units held by this shopper are still theirs; never count another shopper's hold.
+  const reservationOwner = session ? sessionUser?.id : readGuestSession(req)?.sub;
+  const reservation = reservationOwner
+    ? (store.checkoutReservations || []).find((entry) => (
+      entry.owner === String(reservationOwner) && entry.expiresAt > Date.now()
+    ))
+    : null;
+  const products = reservation ? getReservedProducts(store, reservation) : (store.products || []);
   const productsById = new Map(products.map((entry) => [String(entry.id), entry]));
   const cartState = sanitizeCart(rawCart, productsById);
 
@@ -168,8 +179,6 @@ export default async function handler(req, res) {
     return;
   }
 
-  const session = verifyUserSession(req);
-  const sessionUser = resolveVersionedUserSession(store.users, session);
   const currentUser = sessionUser
     ? {
         id: String(sessionUser.id),

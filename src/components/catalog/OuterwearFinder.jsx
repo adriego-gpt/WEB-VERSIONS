@@ -31,7 +31,9 @@ const FALLBACK_OPTIONS = Object.freeze([
   },
 ]);
 
-export function OuterwearFinder({ settings = {}, onApplySelection, onBrowseAll }) {
+export function OuterwearFinder({ settings = {}, ready = true, onApplySelection, onBrowseAll }) {
+  const image = settings.image || "/editorial/outerwear-finder.png";
+  const isDefaultImage = image === "/editorial/outerwear-finder.png";
   const configuredOptions = Array.isArray(settings.options) ? settings.options : [];
   const options = FALLBACK_OPTIONS.map((fallback, index) => ({
     ...fallback,
@@ -60,13 +62,18 @@ export function OuterwearFinder({ settings = {}, onApplySelection, onBrowseAll }
     <section className="outerwear-finder section-shell" aria-labelledby="outerwear-finder-heading">
       <div className="outerwear-finder-layout">
         <div className="outerwear-finder-media">
-          <img
-            src={settings.image || "/editorial/outerwear-finder.png"}
+          {ready && <img
+            src={isDefaultImage ? "/editorial/outerwear-finder-1200.webp" : image}
+            srcSet={isDefaultImage
+              ? "/editorial/outerwear-finder-720.webp 720w, /editorial/outerwear-finder-960.webp 960w, /editorial/outerwear-finder-1200.webp 1200w, /editorial/outerwear-finder-1448.webp 1448w"
+              : undefined}
             alt={settings.imageAlt || "Tres modelos luciendo una gabardina, un acolchado con peluche y una chompa ligera"}
             loading="lazy"
             decoding="async"
             sizes="(min-width: 900px) 42vw, 100vw"
-          />
+            width="1448"
+            height="1086"
+          />}
         </div>
 
         <div className="outerwear-finder-content">

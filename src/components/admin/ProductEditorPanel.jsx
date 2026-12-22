@@ -658,7 +658,8 @@ export function ProductEditorPanel({
                     );
                   })}
                 </div>
-                <small>Este color se mostrará primero en el catálogo, destacados, favoritos, ofertas y buscadores.</small>
+                <small>Este color se mostrará primero en el catálogo, destacados, favoritos, ofertas y buscadores. Pulsa «Guardar producto» para conservar el cambio.</small>
+                {form.id && <button className="btn btn-outline" type="button" onClick={() => onSave()} disabled={saveBusy || !form.catalogColor} aria-busy={saveBusy}><Save size={15} />{saveBusy ? "Guardando…" : "Guardar color y cambios"}</button>}
               </fieldset>
               <label className="product-editor-toggle-card">
                 <input className="checkbox" type="checkbox" checked={Boolean(form.isPublic)} onChange={(event) => onFieldChange("isPublic", event.target.checked)} />

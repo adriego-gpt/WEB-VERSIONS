@@ -31,6 +31,8 @@ test("coupon mutations preserve the draft and roll back when persistence fails",
   assert.match(saveSource, /const previousCouponDraft = couponDraft/);
   assert.match(saveSource, /setCoupons\(previousCoupons\)/);
   assert.match(saveSource, /setCouponDraft\(previousCouponDraft\)/);
+  assert.doesNotMatch(saveSource, /syncResult\.data\?\.coupons \|\| nextCoupons/, "un cupón no debe parecer guardado sin confirmación del servidor");
+  assert.match(saveSource, /persistedCoupon/, "el cupón guardado debe encontrarse en la respuesta del servidor");
 
   const deleteSource = sourceBetween(appSource, "const deleteCoupon", "const applyCouponFromInput");
   assert.match(deleteSource, /const previousCoupons = couponsRef\.current/);
@@ -41,12 +43,26 @@ test("coupon mutations preserve the draft and roll back when persistence fails",
   );
 });
 
+test("inventory success requires the server-confirmed stock and movement", () => {
+  const source = sourceBetween(appSource, "const adjustInventory", "const saveContactConfiguration");
+  assert.match(source, /result\.data\?\.products/);
+  assert.match(source, /result\.data\?\.physicalStockEvents/);
+  assert.match(source, /confirmedVariant/);
+  assert.match(source, /confirmedMovement/);
+  assert.match(source, /nextStock > 999/, "el cliente debe respetar el límite de stock del servidor");
+  assert.doesNotMatch(source, /setProducts\(nextProducts\)/);
+});
+
 test("store settings are committed only after the server accepts them", () => {
   const source = sourceBetween(appSource, "const saveStoreConfiguration", "const saveMaintenanceConfiguration");
   const syncCall = source.indexOf("await syncCatalogSnapshot");
   const commitCall = source.indexOf("setStoreSettings(");
   assert.ok(syncCall >= 0 && commitCall > syncCall, "la configuración visible no debe adelantarse al servidor");
   assert.match(source, /setStoreDraft/);
+  assert.doesNotMatch(source, /maintenanceSettings:\s*storeSettingsRef\.current\.maintenanceSettings/, "Guardar ajustes debe incluir el mantenimiento editado");
+  assert.match(source, /updateMaintenanceSettings:\s*true/, "el guardado general debe señalar la intención explícita de cambiar mantenimiento");
+  assert.doesNotMatch(source, /syncResult\.data\?\.storeSettings \|\| nextStoreSettings/);
+  assert.match(source, /confirmedStoreSettings/);
 });
 
 test("admin save controls expose and honor busy states", () => {
@@ -60,7 +76,7 @@ test("admin save controls expose and honor busy states", () => {
   assert.match(couponPanelSource, /saveBusy/);
   assert.match(couponPanelSource, /disabled=\{saveBusy\}/);
   assert.match(adminPanelSource, /storeSaveBusy/);
-  assert.match(adminPanelSource, /disabled=\{storeSaveBusy\}/);
+  assert.match(adminPanelSource, /disabled=\{storeSaveBusy \|\| maintenanceSaveBusy/);
 });
 
 test("inventory disclosures use the native open contract without leaking React props", () => {

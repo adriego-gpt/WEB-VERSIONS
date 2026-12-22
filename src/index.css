@@ -69,7 +69,7 @@ textarea,
 .skip-to-content:focus,
 .skip-to-content:focus-visible {
   top: 20px;
-  outline: 3px solid #c57a45;
+  outline: 3px solid #171717;
   outline-offset: 3px;
 }
 /* ── Accessibility: Reduced Motion ── */

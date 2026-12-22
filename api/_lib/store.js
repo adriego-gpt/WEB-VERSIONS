@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { fetchWithTimeout } from "./network.js";
 import { getOrderErasureChanges, sanitizeOrderBackup } from "./orderErasure.js";
 import { expireReservations } from "./checkoutReservations.js";
+import { expirePendingOrders, hasExpiredOrders, syncOrderDeadline } from "./orderExpiry.js";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "store.json");
@@ -389,9 +390,14 @@ async function readRawStore() {
   }
 }
 
+function expireStaleHolds(draft) {
+  if (expireReservations(draft)) bumpRealtimeMeta(draft, ["catalog"]);
+  if (expirePendingOrders(draft)) bumpRealtimeMeta(draft, ["catalog", "orders"]);
+}
+
 async function readStore() {
   const current = await readRawStore();
-  if ((current.checkoutReservations || []).some(r => r.expiresAt <= Date.now())) return updateStore(draft => draft);
+  if ((current.checkoutReservations || []).some(r => r.expiresAt <= Date.now()) || hasExpiredOrders(current)) return updateStore(draft => draft);
   return current;
 }
 
@@ -403,7 +409,8 @@ async function readRealtimeMeta() {
       try {
         const parsed = typeof serialized === "string" ? JSON.parse(serialized) : serialized;
         const normalized = normalizeStore({ meta: { realtime: parsed } });
-        if (normalized.meta.realtime.reservationExpiresAt > 0 && normalized.meta.realtime.reservationExpiresAt <= Date.now()) return (await readStore()).meta.realtime;
+        const { reservationExpiresAt, orderExpiresAt } = normalized.meta.realtime;
+        if ([reservationExpiresAt, orderExpiresAt].some((at) => at > 0 && at <= Date.now())) return (await readStore()).meta.realtime;
         return normalized.meta.realtime;
       } catch {
         // Fall through to the main store for one-time backwards compatibility.
@@ -443,9 +450,10 @@ async function updateStore(mutator) {
     try {
       const current = await readKvStore();
       const draft = clone(current);
-      if (expireReservations(draft)) bumpRealtimeMeta(draft, ["catalog"]);
+      expireStaleHolds(draft);
       const mutated = await mutator(draft);
       const next = normalizeStore(mutated ?? draft);
+      syncOrderDeadline(next);
       const cleanup = await prepareOrderBackupCleanup(next, current);
       if (!await renewKvLock(lockToken)) {
         throw new Error("kv-lock-lost");
@@ -462,9 +470,10 @@ async function updateStore(mutator) {
     .then(async () => {
       const current = await readRawStore();
       const draft = clone(current);
-      if (expireReservations(draft)) bumpRealtimeMeta(draft, ["catalog"]);
+      expireStaleHolds(draft);
       const mutated = await mutator(draft);
       const next = normalizeStore(mutated ?? draft);
+      syncOrderDeadline(next);
       return persistStore(next);
     });
   return writeQueue;

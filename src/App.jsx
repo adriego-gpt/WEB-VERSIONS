@@ -19,10 +19,8 @@ import {
   ChevronRight,
   ChevronLeft,
   ShieldCheck,
-  Truck,
   RotateCcw,
   X,
-  Sparkles,
   Tag,
   Tags,
   PencilLine,
@@ -42,7 +40,6 @@ import {
   Send,
   ArrowUpRight,
 } from "lucide-react";
-import { motion as Motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import {
   couponToDraft,
   createEmptyCouponDraft,
@@ -100,10 +97,12 @@ import { useBodyScrollLock } from "./hooks/useBodyScrollLock";
 import { useMobileNavGuards } from "./hooks/useMobileNavGuards";
 import { useSwipeGesture } from "./hooks/useSwipeGesture";
 import { useImagePending } from "./hooks/useImagePending.js";
+import { usePrefersReducedMotion } from "./hooks/usePrefersReducedMotion.js";
 import { ImageLoadingIndicator } from "./components/ui/ImageLoadingIndicator.jsx";
 import { useCatalogBootstrap } from "./hooks/useCatalogBootstrap";
 import { useRealtimeSync } from "./hooks/useRealtimeSync";
 import { useCheckoutAvailability } from "./hooks/useCheckoutAvailability";
+import { shouldApplyCatalogSnapshot } from "./domain/sync/syncCalculations.js";
 import { checkCartAvailability } from "./domain/orders/cartAvailability.js";
 import { projectCartStock, preserveCartSelection } from "./domain/orders/cartEditing.js";
 import { getStockNotificationPresentation, isMaintenanceAvailability } from "./domain/notifications/stock.js";
@@ -129,9 +128,7 @@ import {
 import { trackAnalyticsEvent } from "./services/analyticsService";
 import { AnimatedCurrencyValue } from "./components/ui/AnimatedCurrencyValue";
 import { EmotionalEmptyState } from "./components/ui/EmotionalEmptyState";
-import { ConfirmModal } from "./components/ui/ConfirmModal";
 import { CustomDropdown } from "./components/ui/CustomDropdown";
-import { AnnouncementBar } from "./components/ui/AnnouncementBar";
 import { MaintenancePage } from "./components/common/MaintenancePage";
 import { GoogleMapPreview } from "./components/common/GoogleMapPreview";
 import { normalizeMaintenanceSettings, DEFAULT_MAINTENANCE_SETTINGS, readMaintenanceBootstrap } from "./domain/store/maintenance.js";
@@ -157,16 +154,17 @@ import { CatalogSkeletonCard as ExternalCatalogSkeletonCard } from "./components
 import { CatalogPagination as ExternalCatalogPagination } from "./components/catalog/CatalogPagination";
 import { OuterwearFinder } from "./components/catalog/OuterwearFinder";
 import { DESKTOP_CATALOG_PAGE_SIZE, MOBILE_CATALOG_PAGE_SIZE, getCatalogPagination } from "./domain/products/catalogPagination";
+import { getAvailableCatalogSizes, matchesCatalogSize } from "./domain/products/catalogSizeFilter.js";
 import whatsappIconUrl from "./assets/social/whatsapp.svg";
 import instagramIconUrl from "./assets/social/instagram.svg";
 import facebookIconUrl from "./assets/social/facebook.svg";
 import tiktokIconUrl from "./assets/social/tiktok.svg";
 import { getProductColorSwatch, normalizeProductColorHex } from "./utils/productColor";
 import { syncProductSelections } from "./domain/products/catalogPresentation";
+import { saveCatalogPrincipalColor } from "./domain/admin/catalogPrincipalColor.js";
 import { getResponsiveImageSources, applyImageFallback } from "./domain/products/imageSources.js";
 import "./App.css";
 import {
-  ANIMATION,
   STORAGE_KEYS,
   PASSWORD_SECURITY,
   AUTH_FORM_DEFAULTS,
@@ -247,6 +245,7 @@ const ProfileQuickMenu = lazyWithRetry(() => import("./components/cart/ProfileQu
 const OrdersModal = lazyWithRetry(() => import("./components/orders/OrdersModal"));
 const LegalModal = lazyWithRetry(() => import("./components/modals/LegalModal").then((module) => ({ default: module.LegalModal })));
 const OrderSuccessRedirectModal = lazyWithRetry(() => import("./components/modals/OrderSuccessRedirectModal").then((module) => ({ default: module.OrderSuccessRedirectModal || module.default })));
+const ConfirmModal = lazyWithRetry(() => import("./components/ui/ConfirmModal").then((module) => ({ default: module.ConfirmModal || module.default })));
 
 /** Module-level route set — avoids re-instantiation on every render (#11). */
 const LEGAL_ROUTE_TO_TAB = Object.freeze({
@@ -345,7 +344,7 @@ class ErrorPreviewThrower extends React.Component {
 const CATALOG_SORT_OPTIONS = new Set(["destacados", "nuevos", "mejor-valorados", "precio-asc", "precio-desc"]);
 
 function readCatalogRouteState() {
-  const defaults = { search: "", category: "Todos", productType: "Todos", sortBy: "destacados", page: 1 };
+  const defaults = { search: "", category: "Todos", productType: "Todos", size: "", sortBy: "destacados", page: 1 };
   if (typeof window === "undefined") return defaults;
   const params = new URL(window.location.href).searchParams;
   const parsedPage = Math.floor(Number(params.get("pagina")));
@@ -354,6 +353,7 @@ function readCatalogRouteState() {
     search: sanitizeLine(params.get("q") || "").slice(0, 120),
     category: sanitizeLine(params.get("categoria") || "").slice(0, 80) || defaults.category,
     productType: sanitizeLine(params.get("tipo") || "").slice(0, 80) || defaults.productType,
+    size: sanitizeLine(params.get("talla") || "").slice(0, 32),
     sortBy: CATALOG_SORT_OPTIONS.has(requestedSort) ? requestedSort : defaults.sortBy,
     page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : defaults.page,
   };
@@ -514,7 +514,7 @@ function ensureManagedEntity(records = [], rawName, prefix = "item") {
 
 const defaultContactSettings = {
   address: "Av. Principal 123, Quito, Ecuador",
-  locationNote: "Te esperamos en nuestro showroom para una asesora personalizada; tambien puedes abrir la ruta en Google Maps y llegar en minutos.",
+  locationNote: "Te esperamos en nuestro showroom para una asesora personalizada; también puedes abrir la ruta en Google Maps y llegar en minutos.",
   whatsappNumber: "593999999999",
   whatsappLink: "",
   phone: "",
@@ -622,7 +622,7 @@ function buildCouponFallbackState(couponCode, subtotal, message = "") {
   return {
     ok: false,
     code: normalizeCode(couponCode),
-    message: message || "No pudimos validar el cupon en este momento.",
+    message: message || "No pudimos validar el cupón en este momento.",
     subtotal,
     eligibleSubtotal: subtotal,
     excludedSubtotal: 0,
@@ -1359,13 +1359,19 @@ function ConfettiBurst({ id, tone = "default" }) {
   return (
     <div className={`confetti-burst confetti-${tone}`} aria-hidden="true">
       {pieces.map((piece) => (
-        <Motion.span
+        <span
           key={piece.key}
           className="confetti-piece"
-          style={{ width: piece.width, height: piece.height, background: piece.color }}
-          initial={{ x: 0, y: 0, rotate: 0, opacity: 0.98, scale: 0.9 }}
-          animate={{ x: piece.x, y: piece.y, rotate: piece.rotate, opacity: 0, scale: 1 }}
-          transition={{ duration: piece.duration, ease: "easeOut", delay: piece.delay }}
+          style={{
+            width: piece.width,
+            height: piece.height,
+            background: piece.color,
+            "--confetti-x": `${piece.x}px`,
+            "--confetti-y": `${piece.y}px`,
+            "--confetti-rotate": `${piece.rotate}deg`,
+            "--confetti-duration": `${piece.duration}s`,
+            "--confetti-delay": `${piece.delay}s`,
+          }}
         />
       ))}
     </div>
@@ -1418,7 +1424,7 @@ function normalizeOrderRecord(order = {}) {
     customerEmail: order.customerEmail || "",
     customerPhone: order.customerPhone || "",
     deliveryType,
-    deliveryLabel: order.deliveryLabel || (deliveryType === "delivery" ? "Envio a domicilio" : "Retiro en local"),
+    deliveryLabel: order.deliveryLabel || (deliveryType === "delivery" ? "Envío a domicilio" : "Retiro en local"),
     deliveryFullName: sanitizeLine(order.deliveryFullName || ""),
     deliveryIdNumber: sanitizeLine(order.deliveryIdNumber || ""),
     deliveryCity: sanitizeLine(order.deliveryCity || ""),
@@ -1502,7 +1508,7 @@ function buildProductFromForm(form) {
 
   const safePrice = Number(form.price);
   if (!Number.isFinite(safePrice) || safePrice <= 0) {
-    return { error: "Debes ingresar un precio valido." };
+    return { error: "Debes ingresar un precio válido." };
   }
 
   if (!parsedColors.length) {
@@ -1655,6 +1661,7 @@ export default function App() {
   const [search, setSearch] = useState(initialCatalogRouteState.search);
   const [category, setCategory] = useState(initialCatalogRouteState.category);
   const [productTypeFilter, setProductTypeFilter] = useState(initialCatalogRouteState.productType);
+  const [sizeFilter, setSizeFilter] = useState(initialCatalogRouteState.size);
   const [sortBy, setSortBy] = useState(initialCatalogRouteState.sortBy);
   const [catalogPage, setCatalogPage] = useState(initialCatalogRouteState.page);
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -1666,7 +1673,7 @@ export default function App() {
   const [heroIndex, setHeroIndex] = useState(0);
   const [maintenanceSaveBusy, setMaintenanceSaveBusy] = useState(false);
   const [heroHasFocus, setHeroHasFocus] = useState(false);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = usePrefersReducedMotion();
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [destructiveConfirmation, setDestructiveConfirmation] = useState(null);
   const [catalogConflict, setCatalogConflict] = useState(null);
@@ -1718,11 +1725,13 @@ export default function App() {
   const [passwordFeedback, setPasswordFeedback] = useState(null);
   const [couponInputCode, setCouponInputCode] = useState("");
   const [activeCouponCode, setActiveCouponCode] = useState("");
+  const [acceptedCouponCode, setAcceptedCouponCode] = useState("");
   const [couponDraft, setCouponDraft] = useState(() => createEmptyCouponDraft());
   const [couponEditorMessage, setCouponEditorMessage] = useState("");
   const [couponEditorError, setCouponEditorError] = useState("");
   const [couponSaveBusy, setCouponSaveBusy] = useState(false);
   const couponSaveBusyRef = useRef(false);
+  const inventoryAdjustmentBusyRef = useRef(false);
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
   const [orderDeliveryFilter, setOrderDeliveryFilter] = useState("all");
@@ -1790,6 +1799,11 @@ export default function App() {
   });
   const productFormSignature = useMemo(() => getProductFormSignature(productForm), [productForm]);
   const hasUnsavedProductChanges = productFormSignature !== productFormBaseline;
+  const hasUnsavedAdminSettings = useMemo(
+    () => JSON.stringify(storeDraft) !== JSON.stringify(storeSettings)
+      || JSON.stringify(contactDraft) !== JSON.stringify(contactSettings),
+    [storeDraft, storeSettings, contactDraft, contactSettings],
+  );
   const catalogSearchInputRef = useRef(null);
   const searchFocusTimersRef = useRef([]);
   const productsRef = useRef(products);
@@ -1799,6 +1813,8 @@ export default function App() {
   const pendingGuestStateMergeRef = useRef(null);
   const contactSettingsRef = useRef(contactSettings);
   const storeSettingsRef = useRef(storeSettings);
+  const contactDraftBaselineRef = useRef(contactSettings);
+  const storeDraftBaselineRef = useRef(storeSettings);
   const productTypeRecordsRef = useRef(productTypeRecords);
   const filterTagRecordsRef = useRef(filterTagRecords);
   const catalogSyncQueueRef = useRef(Promise.resolve());
@@ -1820,10 +1836,11 @@ export default function App() {
     userState: 0,
     currentUserStateVersion: 0,
   });
+  const hasAppliedCatalogSnapshotRef = useRef(false);
   const storageBackendWarningShownRef = useRef(false);
   const adminTouchWarningShownRef = useRef(false);
   const resetLinkHandledRef = useRef(false);
-  const previousCatalogFiltersRef = useRef(JSON.stringify([initialCatalogRouteState.search, initialCatalogRouteState.category, initialCatalogRouteState.productType, initialCatalogRouteState.sortBy]));
+  const previousCatalogFiltersRef = useRef(JSON.stringify([initialCatalogRouteState.search, initialCatalogRouteState.category, initialCatalogRouteState.productType, initialCatalogRouteState.size, initialCatalogRouteState.sortBy]));
   const lastCatalogSearchSignatureRef = useRef("");
   const destructiveConfirmationResolverRef = useRef(null);
 
@@ -1941,8 +1958,9 @@ export default function App() {
       });
       if (decision === "stay") return;
     }
+    if (hasUnsavedAdminSettings && !window.confirm("Tienes ajustes sin guardar. ¿Salir igualmente?")) return;
     closeAdminPanel();
-  }, [adminTab, closeAdminPanel, hasUnsavedProductChanges, requestProductExitDecision]);
+  }, [adminTab, closeAdminPanel, hasUnsavedAdminSettings, hasUnsavedProductChanges, requestProductExitDecision]);
 
   const requestAdminTabChange = useCallback(async (requestedTab) => {
     const nextTab = requestedTab;
@@ -2110,10 +2128,11 @@ export default function App() {
       setPathname(nextPathname);
       if (nextPathname !== "/") return;
       const nextCatalogState = readCatalogRouteState();
-      previousCatalogFiltersRef.current = JSON.stringify([nextCatalogState.search, nextCatalogState.category, nextCatalogState.productType, nextCatalogState.sortBy]);
+      previousCatalogFiltersRef.current = JSON.stringify([nextCatalogState.search, nextCatalogState.category, nextCatalogState.productType, nextCatalogState.size, nextCatalogState.sortBy]);
       setSearch(nextCatalogState.search);
       setCategory(nextCatalogState.category);
       setProductTypeFilter(nextCatalogState.productType);
+      setSizeFilter(nextCatalogState.size);
       setSortBy(nextCatalogState.sortBy);
       setCatalogPage(nextCatalogState.page);
       const savedScrollY = Math.max(0, Number(event.state?.[CATALOG_SCROLL_HISTORY_KEY]) || 0);
@@ -2148,21 +2167,26 @@ export default function App() {
     const currentAdminPath = normalizedPathname;
     const guardAdminHistory = async () => {
       const requestedPath = window.location.pathname || "/";
-      if (adminTab !== "producto" || !hasUnsavedProductChanges || requestedPath === currentAdminPath) return;
+      if (requestedPath === currentAdminPath || isAdminRoute(requestedPath)) return;
+      const leavingProductEditor = adminTab === "producto" && hasUnsavedProductChanges;
+      if (!leavingProductEditor && !hasUnsavedAdminSettings) return;
       window.history.pushState({ [ADMIN_WORKSPACE_HISTORY_KEY]: true }, document.title, currentAdminPath);
       setPathname(currentAdminPath);
-      const decision = await requestProductExitDecision({
-        title: "¿Salir del editor?",
-        description: "Tienes cambios sin publicar. Puedes guardar el borrador para continuar después o salir descartándolos.",
-      });
-      if (decision === "stay") return;
+      if (leavingProductEditor) {
+        const decision = await requestProductExitDecision({
+          title: "¿Salir del editor?",
+          description: "Tienes cambios sin publicar. Puedes guardar el borrador para continuar después o salir descartándolos.",
+        });
+        if (decision === "stay") return;
+      }
+      if (hasUnsavedAdminSettings && !window.confirm("Tienes ajustes sin guardar. ¿Salir igualmente?")) return;
       window.history.replaceState({}, document.title, requestedPath);
       setPathname(requestedPath);
       if (!isAdminRoute(requestedPath)) setShowAdminPanel(false);
     };
     window.addEventListener("popstate", guardAdminHistory);
     return () => window.removeEventListener("popstate", guardAdminHistory);
-  }, [adminTab, hasUnsavedProductChanges, normalizedPathname, requestProductExitDecision, showAdminPanel]);
+  }, [adminTab, hasUnsavedAdminSettings, hasUnsavedProductChanges, normalizedPathname, requestProductExitDecision, showAdminPanel]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -2274,6 +2298,7 @@ export default function App() {
   const heroImageSource = activeHeroSlide?.image || FALLBACK_IMAGE;
   const { pending: heroImagePending, markReady: markHeroImageReady } = useImagePending(heroImageSource);
   const heroSlideHasAction = Boolean(activeHeroSlide?.linkedProductId || activeHeroSlide?.targetUrl?.trim());
+  const HeroSlideElement = heroSlideHasAction ? "button" : "div";
   const shouldPauseHeroAutoplay = storeSettings.maintenanceSettings.enabled || heroHasFocus || reduceMotion || showAdminPanel
     || showMobileNav
     || showCartSummary
@@ -2396,6 +2421,7 @@ export default function App() {
   const normalizedUserOrderSearch = normalizeSearchText(deferredUserOrderSearch);
   const normalizedAdminCatalogSearch = normalizeSearchText(deferredAdminCatalogQuery);
   const normalizedProductTypeFilter = useMemo(() => normalizeOptionLabel(productTypeFilter), [productTypeFilter]);
+  const availableCatalogSizes = useMemo(() => getAvailableCatalogSizes(products), [products]);
 
   const productSearchIndex = useMemo(() => products.map((product) => {
     const normalizedType = normalizeOptionLabel(product.productType || "General");
@@ -2421,8 +2447,9 @@ export default function App() {
           || isOfferTabActive
           || normalizeOptionLabel(entry.product.category).toLowerCase() === normalizedCategoryFilter;
         const matchesType = productTypeFilter === "Todos" || entry.normalizedType === normalizedProductTypeFilter;
+        const matchesSize = matchesCatalogSize(entry.product, sizeFilter);
         const matchesOffer = !isOfferTabActive || Boolean(entry.product.offerEnabled);
-        return matchesPublic && matchesSearch && matchesCategory && matchesType && matchesOffer;
+        return matchesPublic && matchesSearch && matchesCategory && matchesType && matchesSize && matchesOffer;
       })
       .map((entry) => entry.product);
 
@@ -2438,6 +2465,7 @@ export default function App() {
     normalizedCatalogSearch,
     category,
     productTypeFilter,
+    sizeFilter,
     normalizedProductTypeFilter,
     sortBy,
   ]);
@@ -2559,6 +2587,8 @@ export default function App() {
   const totalItems = useMemo(() => cart.reduce((total, item) => total + item.quantity, 0), [cart]);
   const appliedCouponState = activeCouponCode ? couponState : null;
   const discountAmount = appliedCouponState?.ok ? appliedCouponState.discountAmount : 0;
+  // Solo un cupón que ya estaba descontando puede frenar la compra; uno rechazado de entrada no.
+  const couponBlocksCheckout = Boolean(activeCouponCode && acceptedCouponCode === activeCouponCode && !appliedCouponState?.ok);
   const finalTotal = appliedCouponState?.ok ? appliedCouponState.total : subtotal;
   const currentUserAddressBook = useMemo(
     () => normalizeAddressBook(currentUser?.addressBook),
@@ -2735,12 +2765,13 @@ export default function App() {
 
   const activeFilterPills = useMemo(() => {
     const pills = [];
-    if (search.trim()) pills.push({ key: "search", label: `Busqueda: ${search.trim()}`, onClear: () => setSearch("") });
+    if (search.trim()) pills.push({ key: "search", label: `Búsqueda: ${search.trim()}`, onClear: () => setSearch("") });
     if (category !== "Todos") {
       const categoryLabel = category === OFFER_TAB_VALUE ? catalogOfferTabLabel : category;
-      pills.push({ key: "category", label: `Categoria: ${categoryLabel}`, onClear: () => setCategory("Todos") });
+      pills.push({ key: "category", label: `Categoría: ${categoryLabel}`, onClear: () => setCategory("Todos") });
     }
     if (productTypeFilter !== "Todos") pills.push({ key: "type", label: `Tipo: ${productTypeFilter}`, onClear: () => setProductTypeFilter("Todos") });
+    if (sizeFilter) pills.push({ key: "size", label: `Talla: ${sizeFilter}`, onClear: () => setSizeFilter("") });
     if (sortBy !== "destacados") {
       const sortLabels = {
         nuevos: "Nuevos",
@@ -2751,7 +2782,7 @@ export default function App() {
       pills.push({ key: "sort", label: `Orden: ${sortLabels[sortBy] || sortBy}`, onClear: () => setSortBy("destacados") });
     }
     return pills;
-  }, [search, category, catalogOfferTabLabel, productTypeFilter, sortBy]);
+  }, [search, category, catalogOfferTabLabel, productTypeFilter, sizeFilter, sortBy]);
 
   const showToastMessage = useCallback((payload, tone = "success") => {
     const toneLabels = {
@@ -3001,8 +3032,8 @@ export default function App() {
             message: totalNew > 1
               ? "Revisa la pestaña Pedidos para atenderlos de inmediato."
               : orderLabel
-                ? `Se registro el pedido ${orderLabel}.`
-                : "Se registro un nuevo pedido en la tienda.",
+                ? `Se registró el pedido ${orderLabel}.`
+                : "Se registró un nuevo pedido en la tienda.",
           });
         }
       } else {
@@ -3114,9 +3145,14 @@ export default function App() {
     }, 700);
   };
 
-  const applyCatalogStateFromServer = useCallback((data = {}) => {
+  const applyCatalogStateFromServer = useCallback((data = {}, { source = "remote" } = {}) => {
     const incomingCatalogVersion = Number(data.catalogVersion);
-    if (Number.isInteger(incomingCatalogVersion) && incomingCatalogVersion < Number(realtimeSyncVersionsRef.current.catalog || 0)) return;
+    if (!shouldApplyCatalogSnapshot({
+      appliedVersion: realtimeSyncVersionsRef.current.catalog,
+      incomingVersion: incomingCatalogVersion,
+      hasAppliedSnapshot: hasAppliedCatalogSnapshotRef.current,
+      source,
+    })) return false;
     if (Number.isInteger(incomingCatalogVersion) && incomingCatalogVersion >= 0) {
       realtimeSyncVersionsRef.current.catalog = Math.max(
         Number(realtimeSyncVersionsRef.current.catalog || 0),
@@ -3197,15 +3233,17 @@ export default function App() {
       setFilterTagRecords(nextFilterTagRecords);
       filterTagRecordsRef.current = nextFilterTagRecords;
     }
+    hasAppliedCatalogSnapshotRef.current = true;
+    return true;
   }, []);
 
-  const syncCatalogSnapshot = useCallback(async (overrides = {}, { silent = false, reconcile = false } = {}) => {
+  const syncCatalogSnapshot = useCallback(async (overrides = {}, { silent = false, reconcile = false, updateMaintenanceSettings = false } = {}) => {
     const runSync = async () => {
       if (!isAdmin || !catalogReady) {
         return {
           ok: false,
           skipped: true,
-          message: "Necesitas una sesion admin activa para sincronizar cambios.",
+          message: "Necesitas una sesión admin activa para sincronizar cambios.",
         };
       }
 
@@ -3219,7 +3257,7 @@ export default function App() {
         ...overrides,
       };
 
-      const result = await syncCatalogState(payload);
+      const result = await syncCatalogState(payload, { updateMaintenanceSettings });
       if (!result.ok) {
         if (result.status === 409 && result.code === "CATALOG_VERSION_CONFLICT" && result.currentState) {
           setCatalogConflict({
@@ -3248,7 +3286,7 @@ export default function App() {
       }
 
       if (reconcile && result.data) {
-        applyCatalogStateFromServer(result.data);
+        applyCatalogStateFromServer(result.data, { source: "confirmed-write" });
       }
       catalogSyncErrorShownRef.current = false;
       return result;
@@ -3327,7 +3365,7 @@ export default function App() {
 
     if (decision === "server") {
       adoptCatalogVersion(conflict.currentVersion);
-      applyCatalogStateFromServer(conflict.currentState);
+      applyCatalogStateFromServer(conflict.currentState, { source: "confirmed-write" });
       setCatalogConflict(null);
       setEditorError("");
       showToastMessage("Se cargó la versión más reciente del servidor.", "success");
@@ -3437,6 +3475,7 @@ export default function App() {
           ? response.couponState
           : buildCouponFallbackState(activeCouponCode, subtotal, response.message);
         setCouponState(nextCouponState);
+        if (nextCouponState?.ok) setAcceptedCouponCode(activeCouponCode);
         if (
           nextCouponState?.ok
           && pendingCouponCelebrationRef.current
@@ -3498,20 +3537,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const filters = JSON.stringify([search, category, productTypeFilter, sortBy]);
+    const filters = JSON.stringify([search, category, productTypeFilter, sizeFilter, sortBy]);
     if (previousCatalogFiltersRef.current === filters) return;
     previousCatalogFiltersRef.current = filters;
     setCatalogPage(1);
-  }, [search, category, productTypeFilter, sortBy]);
+  }, [search, category, productTypeFilter, sizeFilter, sortBy]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !catalogReady || normalizedPathname !== "/") return;
     const currentUrl = new URL(window.location.href);
     const params = currentUrl.searchParams;
-    ["q", "categoria", "tipo", "orden", "pagina"].forEach((key) => params.delete(key));
+    ["q", "categoria", "tipo", "talla", "orden", "pagina"].forEach((key) => params.delete(key));
     if (search.trim()) params.set("q", search.trim());
     if (category !== "Todos") params.set("categoria", category);
     if (productTypeFilter !== "Todos") params.set("tipo", productTypeFilter);
+    if (sizeFilter) params.set("talla", sizeFilter);
     if (sortBy !== "destacados") params.set("orden", sortBy);
     if (safeCatalogPage > 1) params.set("pagina", String(safeCatalogPage));
     const nextUrl = `${currentUrl.pathname}${params.toString() ? `?${params.toString()}` : ""}${currentUrl.hash}`;
@@ -3519,12 +3559,12 @@ export default function App() {
     if (nextUrl !== currentPath) {
       window.history.replaceState(window.history.state, document.title, nextUrl);
     }
-  }, [catalogReady, category, normalizedPathname, productTypeFilter, safeCatalogPage, search, sortBy]);
+  }, [catalogReady, category, normalizedPathname, productTypeFilter, sizeFilter, safeCatalogPage, search, sortBy]);
 
   useEffect(() => {
     const query = search.trim();
     if (!query) return undefined;
-    const signature = `${query}|${category}|${productTypeFilter}|${sortBy}|${filteredProducts.length}`;
+    const signature = `${query}|${category}|${productTypeFilter}|${sizeFilter}|${sortBy}|${filteredProducts.length}`;
     const timerId = window.setTimeout(() => {
       if (lastCatalogSearchSignatureRef.current === signature) return;
       lastCatalogSearchSignatureRef.current = signature;
@@ -3536,7 +3576,7 @@ export default function App() {
       });
     }, 450);
     return () => window.clearTimeout(timerId);
-  }, [category, filteredProducts.length, productTypeFilter, search, sortBy]);
+  }, [category, filteredProducts.length, productTypeFilter, sizeFilter, search, sortBy]);
 
   useEffect(() => {
     if (!catalogReady) return;
@@ -3894,7 +3934,7 @@ export default function App() {
     if (storageBackendWarningShownRef.current) return;
     storageBackendWarningShownRef.current = true;
     showToastMessage(
-      "El servidor sigue en almacenamiento local temporal. Configura KV_REST_API_URL y KV_REST_API_TOKEN en Vercel para sincronizacion real entre dispositivos.",
+      "El servidor sigue en almacenamiento local temporal. Configura KV_REST_API_URL y KV_REST_API_TOKEN en Vercel para sincronización real entre dispositivos.",
       "warning",
     );
   }, [catalogReady, isAdmin, showToastMessage, storageBackend]);
@@ -3928,7 +3968,7 @@ export default function App() {
     if (remaining <= 0) {
       setAdminSession(null);
       closeAdminPanel();
-      setEditorMessage("La sesion de administracion expiro por seguridad.");
+      setEditorMessage("La sesión de administración expiró por seguridad.");
       setEditorError("");
       return undefined;
     }
@@ -3936,7 +3976,7 @@ export default function App() {
       setAdminSession(null);
       closeAdminPanel();
       setSelectedProduct(null);
-      setEditorMessage("La sesion de administracion expiro por seguridad.");
+      setEditorMessage("La sesión de administración expiró por seguridad.");
       setEditorError("");
     }, remaining);
     return () => window.clearTimeout(timerId);
@@ -3970,14 +4010,14 @@ export default function App() {
           setAdminSession(null);
           closeAdminPanel();
           setSelectedProduct(null);
-          setEditorMessage("La sesion de administracion expiro por seguridad.");
+          setEditorMessage("La sesión de administración expiró por seguridad.");
           setEditorError("");
           return;
         }
 
         if (!adminTouchWarningShownRef.current) {
           adminTouchWarningShownRef.current = true;
-          showToastMessage("No pudimos refrescar la sesion admin. Reintentaremos automaticamente.", "warning");
+          showToastMessage("No pudimos refrescar la sesión admin. Reintentaremos automáticamente.", "warning");
         }
       } finally {
         syncing = false;
@@ -4025,22 +4065,22 @@ export default function App() {
   }, [filterTagRecords]);
 
   useEffect(() => {
-    const editingContact =
-      showAdminPanel
-      && isAdmin
-      && (adminTab === "contacto" || adminTab === "cuentas");
-    if (editingContact) return;
-    setContactDraft(contactSettings);
-  }, [adminTab, contactSettings, isAdmin, showAdminPanel]);
+    const previousSettings = contactDraftBaselineRef.current;
+    contactDraftBaselineRef.current = contactSettings;
+    setContactDraft((current) => {
+      if (showAdminPanel && isAdmin && JSON.stringify(current) !== JSON.stringify(previousSettings)) return current;
+      return contactSettings;
+    });
+  }, [contactSettings, isAdmin, showAdminPanel]);
 
   useEffect(() => {
-    const editingStoreText =
-      showAdminPanel
-      && isAdmin
-      && (adminTab === "portada" || adminTab === "contacto");
-    if (editingStoreText) return;
-    setStoreDraft(storeSettings);
-  }, [adminTab, isAdmin, showAdminPanel, storeSettings]);
+    const previousSettings = storeDraftBaselineRef.current;
+    storeDraftBaselineRef.current = storeSettings;
+    setStoreDraft((current) => {
+      if (showAdminPanel && isAdmin && JSON.stringify(current) !== JSON.stringify(previousSettings)) return current;
+      return storeSettings;
+    });
+  }, [isAdmin, showAdminPanel, storeSettings]);
 
   useEffect(() => {
     const availableColors = productForm.colorsData.map((color) => color.name.trim()).filter(Boolean);
@@ -4142,6 +4182,10 @@ export default function App() {
       setProductTypeFilter("Todos");
     }
   }, [productTypeOptions, productTypeFilter]);
+
+  useEffect(() => {
+    if (catalogReady && sizeFilter && !availableCatalogSizes.includes(sizeFilter)) setSizeFilter("");
+  }, [availableCatalogSizes, catalogReady, sizeFilter]);
 
   useEffect(() => {
     if (adminTab !== "producto") return;
@@ -4968,7 +5012,7 @@ export default function App() {
     if (closeMobileNav) {
       setShowMobileNav(false);
     }
-    showToastMessage("Sesion cerrada.", "success");
+    showToastMessage("Sesión cerrada.", "success");
   };
 
   const resetSecurityMetricsData = async () => {
@@ -5007,12 +5051,12 @@ export default function App() {
     setContactSyncFeedback(null);
     closeAdminPanel();
     setSelectedProduct(null);
-    setEditorMessage("Sesion de administracion cerrada.");
+    setEditorMessage("Sesión de administración cerrada.");
     setEditorError("");
     if (closeMobileNav) {
       setShowMobileNav(false);
     }
-    showToastMessage("Sesion administrativa cerrada.", "success");
+    showToastMessage("Sesión administrativa cerrada.", "success");
   };
 
   const openAdminPanel = async ({ closeMobileNav = false } = {}) => {
@@ -5049,7 +5093,7 @@ export default function App() {
     if (closeMobileNav) {
       setShowMobileNav(false);
     }
-    showToastMessage("La sesion administrativa expiro. Inicia sesion nuevamente.", "error");
+    showToastMessage("La sesión administrativa expiró. Inicia sesión nuevamente.", "error");
   };
 
   const resetAddressBookEditor = () => {
@@ -5537,7 +5581,7 @@ export default function App() {
     const parsed = parseCouponDraft(couponDraft);
     if (parsed.error || !parsed.value) {
       setCouponEditorMessage("");
-      setCouponEditorError(parsed.error || "No pudimos guardar el cupon.");
+      setCouponEditorError(parsed.error || "No pudimos guardar el cupón.");
       return;
     }
     const normalized = {
@@ -5552,7 +5596,7 @@ export default function App() {
     ));
     if (duplicated) {
       setCouponEditorMessage("");
-      setCouponEditorError("Ya existe un cupon con ese codigo.");
+      setCouponEditorError("Ya existe un cupón con ese código.");
       return;
     }
 
@@ -5582,7 +5626,22 @@ export default function App() {
         setCouponEditorError(syncResult.message || "No pudimos guardar el cupón. Conservamos el formulario para que puedas reintentar.");
         return { ok: false };
       }
-      const persistedCoupons = normalizeCouponList(syncResult.data?.coupons || nextCoupons);
+      const persistedCoupons = Array.isArray(syncResult.data?.coupons)
+        ? normalizeCouponList(syncResult.data.coupons)
+        : null;
+      const persistedCoupon = persistedCoupons?.find((coupon) => String(coupon.id) === String(normalized.id));
+      if (!persistedCoupon || persistedCoupon.code !== normalized.code
+        || persistedCoupon.active !== normalized.active
+        || persistedCoupon.discountType !== normalized.discountType
+        || persistedCoupon.discountValue !== normalized.discountValue) {
+        const confirmedCoupons = persistedCoupons || previousCoupons;
+        setCoupons(confirmedCoupons);
+        couponsRef.current = confirmedCoupons;
+        setCouponDraft(previousCouponDraft);
+        setCouponEditorMessage("");
+        setCouponEditorError("El servidor no confirmó el cupón. Revisa el listado antes de reintentar.");
+        return { ok: false };
+      }
       setCoupons(persistedCoupons);
       couponsRef.current = persistedCoupons;
       setCouponEditorError("");
@@ -5624,6 +5683,20 @@ export default function App() {
         showToastMessage(syncResult.message || "No pudimos sincronizar el cambio de estado del cupón.", "error");
         return;
       }
+      const persistedCoupons = Array.isArray(syncResult.data?.coupons)
+        ? normalizeCouponList(syncResult.data.coupons)
+        : null;
+      const expectedCoupon = nextCoupons.find((coupon) => normalizeEntityId(coupon.id) === normalizedCouponId);
+      const persistedCoupon = persistedCoupons?.find((coupon) => normalizeEntityId(coupon.id) === normalizedCouponId);
+      if (!persistedCoupon || persistedCoupon.active !== expectedCoupon?.active) {
+        const confirmedCoupons = persistedCoupons || previousCoupons;
+        setCoupons(confirmedCoupons);
+        couponsRef.current = confirmedCoupons;
+        showToastMessage("El servidor no confirmó el estado del cupón. Revisa el listado antes de reintentar.", "error");
+        return;
+      }
+      setCoupons(persistedCoupons);
+      couponsRef.current = persistedCoupons;
       showToastMessage("Estado del cupón actualizado.", "success");
     } catch {
       setCoupons(previousCoupons);
@@ -5664,6 +5737,19 @@ export default function App() {
         setCouponEditorError(syncResult.message || "No pudimos eliminar el cupón. No se aplicó ningún cambio.");
         return;
       }
+      const persistedCoupons = Array.isArray(syncResult.data?.coupons)
+        ? normalizeCouponList(syncResult.data.coupons)
+        : null;
+      if (!persistedCoupons || persistedCoupons.some((coupon) => normalizeEntityId(coupon.id) === normalizedCouponId)) {
+        const confirmedCoupons = persistedCoupons || previousCoupons;
+        setCoupons(confirmedCoupons);
+        couponsRef.current = confirmedCoupons;
+        setCouponEditorMessage("");
+        setCouponEditorError("El servidor no confirmó la eliminación. Revisa el listado antes de reintentar.");
+        return;
+      }
+      setCoupons(persistedCoupons);
+      couponsRef.current = persistedCoupons;
       if (activeCouponCode && normalizeCode(target.code) === normalizeCode(activeCouponCode)) {
         clearActiveCoupon();
       }
@@ -5698,6 +5784,7 @@ export default function App() {
   const clearActiveCoupon = () => {
     setCouponInputCode("");
     setActiveCouponCode("");
+    setAcceptedCouponCode("");
     setCouponState(null);
     setCouponBusy(false);
     pendingCouponCelebrationRef.current = "";
@@ -5876,7 +5963,7 @@ export default function App() {
         const firstName = (name.split(" ")[0] || "cliente");
         triggerConfetti("welcome");
         showToastMessage({
-          title: `Bienvenida ${firstName}`,
+          title: `Te damos la bienvenida, ${firstName}`,
           message: "Tu cuenta está activa. Gracias por confiar en nosotros.",
         }, "success");
         if (nextDestination === "cart") {
@@ -5905,6 +5992,12 @@ export default function App() {
         const catalogResult = await getCatalogState({ admin: true, preferCache: false, force: true });
         if (catalogResult.ok && catalogResult.data) {
           applyCatalogStateFromServer(catalogResult.data);
+          if (catalogResult.data.storeSettings) {
+            setStoreDraft(mergeStoreSettings(catalogResult.data.storeSettings));
+          }
+          if (catalogResult.data.contactSettings) {
+            setContactDraft(resolveContactSettingsWithServerFallback(catalogResult.data.contactSettings, defaultContactSettings));
+          }
           setCatalogReady(true);
         }
         await refreshSecurityMetrics({ silent: true, preferCache: true });
@@ -5925,11 +6018,11 @@ export default function App() {
         setAuthMode("login");
         setAuthError("");
         resetAuthForm();
-        setEditorMessage(`Panel de administracion activado con ${adminLoginResult.session.username}.`);
+        setEditorMessage("");
         setEditorError("");
         showToastMessage({
-          title: "Sesion administrativa activa",
-          message: "Acceso confirmado al panel de administracion.",
+          title: "Sesión administrativa activa",
+          message: "Acceso confirmado al panel de administración.",
         }, "success");
         return;
       }
@@ -5995,7 +6088,7 @@ export default function App() {
       return availability;
     }
 
-    if (activeCouponCode && !appliedCouponState?.ok) {
+    if (couponBlocksCheckout) {
       showToastMessage(appliedCouponState.message || "El cupón no es válido para este carrito. Corrígelo o quítalo para continuar.", "error");
       return;
     }
@@ -6076,7 +6169,7 @@ export default function App() {
       subtotal: Number(subtotal || 0),
       item_count: Number(totalItems || 0),
       unique_products: new Set(cart.map((line) => String(line.id || ""))).size,
-      coupon_applied: Boolean(activeCouponCode),
+      coupon_applied: Boolean(appliedCouponState?.ok),
       delivery_type_selected: deliveryType,
     });
     setCheckoutBusy(true);
@@ -6090,7 +6183,7 @@ export default function App() {
         cart,
         reservationId: availability.reservationId,
         guestCheckout: !currentUser?.email && checkoutPayload?.guestCheckout === true,
-        couponCode: activeCouponCode,
+        couponCode: appliedCouponState?.ok ? activeCouponCode : "",
         paymentMethod,
         paymentProof,
         bankAccountId,
@@ -6125,7 +6218,7 @@ export default function App() {
         discount_amount: Number(response.order.discountAmount || 0),
         item_count: Number(response.order.itemCount || cart.length),
         delivery_type: deliveryType,
-        coupon_used: Boolean(activeCouponCode),
+        coupon_used: Boolean(appliedCouponState?.ok),
       });
 
       if (Array.isArray(response.products)) {
@@ -6436,7 +6529,7 @@ export default function App() {
       return;
     }
 
-    setEditorMessage(`"${target.name}" fue eliminado del catalogo.`);
+    setEditorMessage(`"${target.name}" fue eliminado del catálogo.`);
     setEditorError("");
     showToastMessage(`"${target.name}" eliminado y sincronizado.`, "success");
   };
@@ -6555,7 +6648,7 @@ export default function App() {
 
   const toggleProductPublicVisibility = async (productId, nextPublicValue = null) => {
     const normalizedProductId = normalizeEntityId(productId);
-    if (!normalizedProductId) return { ok: false, message: "Producto invalido." };
+    if (!normalizedProductId) return { ok: false, message: "Producto inválido." };
 
     const previousProducts = productsRef.current;
     const targetProduct = previousProducts.find((product) => normalizeEntityId(product.id) === normalizedProductId);
@@ -6599,7 +6692,7 @@ export default function App() {
       return { ok: false, message: syncResult.message || "sync-error" };
     }
 
-    const stateLabel = resolvedIsPublic ? "visible al publico" : "oculto del publico";
+    const stateLabel = resolvedIsPublic ? "visible al público" : "oculto del público";
     setEditorMessage(`Producto "${targetProduct.name}" ahora esta ${stateLabel}.`);
     setEditorError("");
     showToastMessage(`Producto ${resolvedIsPublic ? "publicado" : "ocultado"} correctamente.`, "success");
@@ -6608,7 +6701,7 @@ export default function App() {
 
   const toggleProductFeatured = async (productId, nextFeaturedValue = null) => {
     const normalizedProductId = normalizeEntityId(productId);
-    if (!normalizedProductId) return { ok: false, message: "Producto invalido." };
+    if (!normalizedProductId) return { ok: false, message: "Producto inválido." };
 
     const previousProducts = productsRef.current;
     const targetProduct = previousProducts.find((product) => normalizeEntityId(product.id) === normalizedProductId);
@@ -6659,6 +6752,27 @@ export default function App() {
     return { ok: true };
   };
 
+  const changeCatalogPrincipalColor = async (productId, color) => {
+    const normalizedProductId = normalizeEntityId(productId);
+    const result = await saveCatalogPrincipalColor({
+      productId: normalizedProductId,
+      color,
+      products: productsRef.current,
+      normalizeId: normalizeEntityId,
+      normalizeProduct,
+      commitServerState: (data) => applyCatalogStateFromServer(data, { source: "confirmed-write" }),
+      syncProducts: (nextProducts) => syncCatalogSnapshot({ products: nextProducts }, { silent: true }),
+    });
+    if (!result.ok || result.unchanged) return result;
+    const { updated, target } = result;
+    setSelections((previous) => ({
+      ...previous,
+      [normalizedProductId]: getSelectionForColor(updated, { color: updated.catalogColor }),
+    }));
+    showToastMessage(`El color principal de ${target.name} ahora es ${updated.catalogColor}.`, "success");
+    return { ok: true };
+  };
+
   const handleProductFieldChange = (field, value) => {
     const shouldSanitizeNumeric = ["offerExtraDiscount", "offerDiscountValue"].includes(field);
     const nextValue = shouldSanitizeNumeric
@@ -6677,7 +6791,7 @@ export default function App() {
   const addManagedProductType = async () => {
     const normalizedValue = normalizeOptionLabel(customProductTypeInput);
     if (!normalizedValue) {
-      setEditorError("Ingresa un nombre valido para el tipo de producto.");
+      setEditorError("Ingresa un nombre válido para el tipo de producto.");
       return;
     }
     const previousRecords = productTypeRecordsRef.current;
@@ -6813,7 +6927,7 @@ export default function App() {
     const effectiveReplacement = associatedCount > 0 ? (replacement || fallbackReplacement) : replacement;
 
     if (associatedCount > 0 && !effectiveReplacement) {
-      setEditorError("No encontramos un tipo de reemplazo valido para reasignar productos.");
+      setEditorError("No encontramos un tipo de reemplazo válido para reasignar productos.");
       return;
     }
 
@@ -6976,7 +7090,7 @@ export default function App() {
   const addManagedFilterTag = async () => {
     const normalizedValue = normalizeOptionLabel(customFilterTagInput);
     if (!normalizedValue) {
-      setEditorError("Ingresa un nombre valido para el filtro.");
+      setEditorError("Ingresa un nombre válido para el filtro.");
       return;
     }
     const previousRecords = filterTagRecordsRef.current;
@@ -7513,7 +7627,7 @@ export default function App() {
         },
       }));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "No pudimos cargar una o mas imagenes.";
+      const message = error instanceof Error ? error.message : "No pudimos cargar una o más imágenes.";
       setEditorError(message);
       showToastMessage(message, "error");
       setCatalogImageUploadStateByColor((previous) => ({
@@ -8017,12 +8131,15 @@ export default function App() {
   };
 
   const adjustInventory = async ({ productId, color, size, delta, reason }) => {
+    if (inventoryAdjustmentBusyRef.current) {
+      return { ok: false, message: "Espera a que termine el movimiento anterior." };
+    }
     const normalizedId = normalizeEntityId(productId);
     const quantityDelta = Number(delta);
     const cleanReason = sanitizeLine(reason || "").slice(0, 120);
     const currentProducts = productsRef.current;
     const target = currentProducts.find((product) => normalizeEntityId(product.id) === normalizedId);
-    if (!target || !color || !size || !Number.isInteger(quantityDelta) || quantityDelta === 0 || !cleanReason) {
+    if (!target || !color || !size || !Number.isSafeInteger(quantityDelta) || quantityDelta === 0 || !cleanReason) {
       return { ok: false, message: "Selecciona una variante, indica una cantidad entera y escribe el motivo." };
     }
     const currentVariant = (target.variants || []).find((variant) => variant.color === color && variant.size === size);
@@ -8030,6 +8147,9 @@ export default function App() {
     const previousStock = Math.max(0, Number(currentVariant.stock) || 0);
     const nextStock = previousStock + quantityDelta;
     if (nextStock < 0) return { ok: false, message: `El ajuste dejaría el stock en ${nextStock}. Reduce la salida.` };
+    if (Math.abs(quantityDelta) > 999 || nextStock > 999) {
+      return { ok: false, message: "Cada movimiento y el stock final deben ser de 999 unidades o menos." };
+    }
 
     const nextProduct = normalizeProduct({
       ...target,
@@ -8052,27 +8172,44 @@ export default function App() {
       status: "active",
       createdAt: new Date().toISOString(),
     };
-    const result = await syncCatalogSnapshot({ products: nextProducts, inventoryMovement: movement }, { silent: true });
-    if (!result.ok) return { ok: false, message: result.message || "No se pudo guardar el movimiento. Intenta nuevamente." };
+    inventoryAdjustmentBusyRef.current = true;
+    try {
+      const result = await syncCatalogSnapshot({ products: nextProducts, inventoryMovement: movement }, { silent: true });
+      if (!result.ok) return { ok: false, message: result.message || "No se pudo guardar el movimiento. Intenta nuevamente." };
 
-    setProducts(nextProducts);
-    productsRef.current = nextProducts;
-    if (Array.isArray(result.data?.physicalStockEvents)) {
-      setPhysicalStockEvents(result.data.physicalStockEvents);
+      const confirmedProducts = Array.isArray(result.data?.products)
+        ? result.data.products.map(normalizeProduct)
+        : null;
+      const confirmedProduct = confirmedProducts?.find((product) => normalizeEntityId(product.id) === normalizedId);
+      const confirmedVariant = confirmedProduct?.variants?.find((variant) => variant.color === color && variant.size === size);
+      const confirmedEvents = result.data?.physicalStockEvents;
+      const confirmedMovement = Array.isArray(confirmedEvents)
+        ? confirmedEvents.find((event) => event.id === movement.id)
+        : null;
+      if (confirmedProducts) {
+        setProducts(confirmedProducts);
+        productsRef.current = confirmedProducts;
+      }
+      if (Array.isArray(confirmedEvents)) setPhysicalStockEvents(confirmedEvents);
+      if (Number(confirmedVariant?.stock) !== nextStock || !confirmedMovement || Number(confirmedMovement.nextStock) !== nextStock) {
+        return { ok: false, message: "El servidor no confirmó completamente el movimiento. Revisa las existencias antes de reintentar para evitar duplicados." };
+      }
+      showToastMessage(`Stock de ${target.name} actualizado a ${nextStock}.`, "success");
+      return { ok: true, movement: confirmedMovement };
+    } finally {
+      inventoryAdjustmentBusyRef.current = false;
     }
-    showToastMessage(`Stock de ${target.name} actualizado a ${nextStock}.`, "success");
-    return { ok: true, movement };
   };
 
   const saveContactConfiguration = async () => {
     if (contactSaveBusy || bankQrUploadBusy) return;
     const emailDraft = normalizeEmail(contactDraft.email || "");
     if (emailDraft && !isValidEmail(emailDraft)) {
-      setEditorError("El correo de contacto no tiene un formato valido.");
+      setEditorError("El correo de contacto no tiene un formato válido.");
       setEditorMessage("");
       setContactSyncFeedback({
         tone: "error",
-        message: "No se pudo sincronizar: correo de contacto invalido.",
+        message: "No se pudo sincronizar: correo de contacto inválido.",
       });
       return;
     }
@@ -8104,7 +8241,7 @@ export default function App() {
       mapsEmbedUrl: normalizedEmbedUrl,
     });
     if (!nextContactSettings.whatsappNumber && !nextContactSettings.whatsappLink) {
-      setEditorError("Configura al menos un numero o enlace de WhatsApp para permitir checkout.");
+      setEditorError("Configura al menos un número o enlace de WhatsApp para permitir checkout.");
       setEditorMessage("");
       setContactSyncFeedback({
         tone: "error",
@@ -8224,11 +8361,10 @@ export default function App() {
   };
 
   const saveStoreConfiguration = async () => {
-    if (storeSaveBusyRef.current || !isAdmin || !catalogReady) return;
+    if (storeSaveBusyRef.current || maintenanceSaveBusy || !isAdmin || !catalogReady) return;
     const nextStoreSettings = mergeStoreSettings({ ...storeDraft,
       brandName: storeSettingsRef.current.brandName, brandLabel: storeSettingsRef.current.brandLabel,
-      seoSettings: storeSettingsRef.current.seoSettings,
-      maintenanceSettings: storeSettingsRef.current.maintenanceSettings });
+      seoSettings: storeSettingsRef.current.seoSettings });
     storeSaveBusyRef.current = true;
     setStoreSaveBusy(true);
     setEditorMessage("Guardando ajustes, tarifas y portada...");
@@ -8236,20 +8372,34 @@ export default function App() {
     try {
       const syncResult = await syncCatalogSnapshot({
         storeSettings: nextStoreSettings,
-      }, { silent: true });
+      }, { silent: true, updateMaintenanceSettings: true });
       if (!syncResult.ok) {
         setEditorMessage("");
         setEditorError(syncResult.message || "No pudimos guardar la configuración. Tus cambios siguen en el formulario para reintentar.");
         showToastMessage(syncResult.message || "No pudimos guardar la configuración. Vuelve a intentarlo.", "error");
         return;
       }
-      const persistedStoreSettings = mergeStoreSettings(syncResult.data?.storeSettings || nextStoreSettings);
-      setStoreSettings(persistedStoreSettings);
-      storeSettingsRef.current = persistedStoreSettings;
-      setStoreDraft(persistedStoreSettings);
-      setEditorMessage("La portada, tarifas y slides fueron actualizados.");
+      const confirmedStoreSettings = syncResult.data?.storeSettings
+        ? mergeStoreSettings(syncResult.data.storeSettings)
+        : null;
+      if (confirmedStoreSettings) {
+        setStoreSettings(confirmedStoreSettings);
+        storeSettingsRef.current = confirmedStoreSettings;
+      }
+      const maintenanceConfirmed = confirmedStoreSettings
+        && JSON.stringify(confirmedStoreSettings.maintenanceSettings) === JSON.stringify(nextStoreSettings.maintenanceSettings);
+      const shippingConfirmed = confirmedStoreSettings
+        && JSON.stringify(confirmedStoreSettings.shippingSettings) === JSON.stringify(nextStoreSettings.shippingSettings);
+      if (!maintenanceConfirmed || !shippingConfirmed) {
+        setEditorMessage("");
+        setEditorError("El servidor no confirmó todos los ajustes. Revisa mantenimiento y envíos antes de reintentar.");
+        showToastMessage("No pudimos confirmar todos los ajustes guardados.", "error");
+        return;
+      }
+      setStoreDraft(confirmedStoreSettings);
+      setEditorMessage("Ajustes de tienda guardados correctamente.");
       setEditorError("");
-      showToastMessage("Portada, tarifas y slides actualizados y sincronizados.", "success");
+      showToastMessage("Portada, envíos y mantenimiento guardados y sincronizados.", "success");
     } catch {
       setEditorMessage("");
       setEditorError("No pudimos guardar la configuración. Revisa tu conexión y vuelve a intentarlo.");
@@ -8261,7 +8411,7 @@ export default function App() {
   };
 
   const saveMaintenanceConfiguration = async (settings) => {
-    if (maintenanceSaveBusy || !isAdmin || !catalogReady) return;
+    if (maintenanceSaveBusy || storeSaveBusyRef.current || !isAdmin || !catalogReady) return;
     setMaintenanceSaveBusy(true);
     try {
       const result = await syncMaintenanceState(normalizeMaintenanceSettings(settings));
@@ -8615,7 +8765,7 @@ export default function App() {
     }
   };
 
-  const checkoutDisabled = Boolean(checkoutBusy || couponBusy || (activeCouponCode && !appliedCouponState?.ok));
+  const checkoutDisabled = Boolean(checkoutBusy || couponBusy || couponBlocksCheckout);
   const mobileStoreHeader = (
     <MobileStoreHeader brandName={storeSettings.brandName} count={totalItems} menuOpen={showMobileNav}
       onHome={() => { if (selectedProduct) closeProductModal(); handleGoHome(); }}
@@ -8637,6 +8787,7 @@ export default function App() {
       }} />
   );
   const maintenanceActive = storeSettings.maintenanceSettings.enabled && !isAdmin;
+  const adminWorkspaceActive = Boolean(showAdminPanel && isAdmin);
   const routeNotFound = catalogReady
     && !KNOWN_DIRECT_ROUTES.has(normalizedPathname)
     && !adminRouteActive
@@ -8651,31 +8802,26 @@ export default function App() {
 
   if (normalizedPathname === "/error-preview") {
     return (
-      <MotionConfig reducedMotion="user">
-        <>
-          <PortraitOrientationGuard brandName={storeSettings.brandName} />
-          <ErrorBoundary onReset={returnHomeFromRoute}>
-            <ErrorPreviewThrower />
-          </ErrorBoundary>
-        </>
-      </MotionConfig>
+      <>
+        <PortraitOrientationGuard brandName={storeSettings.brandName} />
+        <ErrorBoundary onReset={returnHomeFromRoute}>
+          <ErrorPreviewThrower />
+        </ErrorBoundary>
+      </>
     );
   }
 
   if (routeNotFound) {
     return (
-      <MotionConfig reducedMotion="user">
-        <>
-          <PortraitOrientationGuard brandName={storeSettings.brandName} />
-          <RouteNotFound onReturnHome={returnHomeFromRoute} />
-        </>
-      </MotionConfig>
+      <>
+        <PortraitOrientationGuard brandName={storeSettings.brandName} />
+        <RouteNotFound onReturnHome={returnHomeFromRoute} />
+      </>
     );
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <>
+    <>
       <PortraitOrientationGuard brandName={storeSettings.brandName} />
       {selectedProduct && !maintenanceActive && (
         <ErrorBoundary onReset={() => closeProductModal({ returnToCart: true })}>
@@ -8709,35 +8855,26 @@ export default function App() {
         </ErrorBoundary>
       )}
 
-      <AnimatePresence>
-        {flyToCartFx && (
-          <Motion.img
+      {flyToCartFx && (
+          <img
             key={flyToCartFx.id}
             aria-hidden="true"
             src={flyToCartFx.image}
             alt=""
             className="fly-to-cart-thumb"
-            initial={{ x: 0, y: 0, scale: 1, opacity: 0.95, rotate: 0 }}
-            animate={{
-              x: flyToCartFx.endX - flyToCartFx.startX,
-              y: flyToCartFx.endY - flyToCartFx.startY,
-              scale: 0.22,
-              opacity: 0.2,
-              rotate: 10,
+            style={{
+              left: flyToCartFx.startX,
+              top: flyToCartFx.startY,
+              "--fly-x": `${flyToCartFx.endX - flyToCartFx.startX}px`,
+              "--fly-y": `${flyToCartFx.endY - flyToCartFx.startY}px`,
             }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-            style={{ left: flyToCartFx.startX, top: flyToCartFx.startY }}
           />
-        )}
-      </AnimatePresence>
+      )}
 
       <div className="confetti-root" aria-hidden="true">
-        <AnimatePresence>
-          {confettiBursts.map((burst) => (
-            <ConfettiBurst key={burst.id} id={burst.id} tone={burst.tone} />
-          ))}
-        </AnimatePresence>
+        {confettiBursts.map((burst) => (
+          <ConfettiBurst key={burst.id} id={burst.id} tone={burst.tone} />
+        ))}
       </div>
 
       {(showCartSummary || cart.length > 0) && !maintenanceActive && (
@@ -8968,6 +9105,7 @@ export default function App() {
               bulkSetCatalogVisibility={bulkSetCatalogVisibility}
               toggleProductPublicVisibility={toggleProductPublicVisibility}
               toggleProductFeatured={toggleProductFeatured}
+              changeCatalogPrincipalColor={changeCatalogPrincipalColor}
               productForm={productForm}
               productSaveBusy={productSaveBusy}
               productDraftRecovery={productDraftRecovery}
@@ -8980,6 +9118,7 @@ export default function App() {
               handleProductFieldChange={handleProductFieldChange}
               setContactDraft={setContactDraft}
               contactDraft={contactDraft}
+              contactSettings={contactSettings}
               saveContactConfiguration={saveContactConfiguration}
               contactSaveBusy={contactSaveBusy}
               bankQrUploadBusy={bankQrUploadBusy}
@@ -9114,7 +9253,7 @@ export default function App() {
         </ErrorBoundary>
       )}
 
-      <ConfirmModal
+      {destructiveConfirmation && <Suspense fallback={null}><ConfirmModal
         open={Boolean(destructiveConfirmation)}
         title={destructiveConfirmation?.title || "¿Confirmar acción?"}
         description={destructiveConfirmation?.description || "Esta acción no se puede deshacer."}
@@ -9127,9 +9266,9 @@ export default function App() {
         onConfirm={() => settleDestructiveConfirmation(true)}
       >
         {destructiveConfirmation?.content}
-      </ConfirmModal>
+      </ConfirmModal></Suspense>}
 
-      <ConfirmModal
+      {catalogConflict && <Suspense fallback={null}><ConfirmModal
         open={Boolean(catalogConflict)}
         title="Hay una versión más reciente del catálogo"
         description="Otra sesión administrativa guardó cambios antes que tú. Ninguna versión se reemplazará hasta que elijas qué hacer."
@@ -9144,7 +9283,7 @@ export default function App() {
         <p className="confirm-modal-note">
           “Cargar versión del servidor” descarta únicamente los cambios locales pendientes. “Guardar mis cambios” reemplaza la versión del servidor, pero volverá a detenerse si alguien guarda nuevamente mientras decides.
         </p>
-      </ConfirmModal>
+      </ConfirmModal></Suspense>}
 
       {isAdmin && !showAdminPanel && orderLiveAlert && (
         <aside className="global-admin-order-alert" role="status" aria-live="polite">
@@ -9184,16 +9323,14 @@ export default function App() {
         onOpenCart={openCartPage}
         cartOpen={showCartSummary}
         durationMs={TOAST_DURATION_MS}
-        reducedMotion={reduceMotion}
       />
+      <div className="storefront-shell" aria-hidden={adminWorkspaceActive ? "true" : undefined} inert={adminWorkspaceActive ? true : undefined}>
 
       {maintenanceActive ? (
         <MaintenancePage settings={storeSettings.maintenanceSettings} brandName={storeSettings.brandName} whatsappUrl={publicContactSettings.whatsappLink} onOpenOrders={openOrdersPage} onOpenLegal={openLegalDocument} />
       ) : (<>
       {isAdmin && storeSettings.maintenanceSettings.enabled && <aside className="maintenance-admin-banner" role="status">Mantenimiento activo para clientes. Estás viendo la tienda como administrador.</aside>}
       <a className="skip-link" href="#main-content">Saltar al catálogo</a>
-
-      <AnnouncementBar paused={heroHasFocus} />
 
       <header className="topbar">
         <div className="container nav">
@@ -9306,22 +9443,14 @@ export default function App() {
         </div>
       </header>
 
-      <AnimatePresence>
-        {showMobileNav && (
-          <Motion.div
+      {showMobileNav && (
+          <div
             className="mobile-nav-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: 0.2, ease: "easeOut" } }}
-            exit={{ opacity: 0, transition: { duration: 0.16, ease: "easeOut" } }}
             onClick={() => setShowMobileNav(false)}
           >
-            <Motion.nav
+            <nav
               className="mobile-nav-panel"
               aria-label="Menú principal"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ duration: 0.28, ease: ANIMATION.easeDrawer }}
               onClick={(event) => event.stopPropagation()}
             >
               <div className="mobile-nav-head">
@@ -9418,10 +9547,9 @@ export default function App() {
                   )}
                 </div>
               </div>
-            </Motion.nav>
-          </Motion.div>
-        )}
-      </AnimatePresence>
+            </nav>
+          </div>
+      )}
 
       <nav className="mobile-bottom-nav" aria-label="Navegación rápida móvil">
         <button
@@ -9479,7 +9607,7 @@ export default function App() {
 
       <section id="inicio" className="hero" onFocusCapture={() => setHeroHasFocus(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHeroHasFocus(false); }}>
         <div className="container hero-grid hero-shell">
-          <Motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: ANIMATION.medium }} className="hero-copy-panel">
+          <div className="hero-copy-panel">
             <span className="badge badge-dark hero-badge">{storeSettings.heroBadgeText}</span>
             <h1 className="section-title hero-title" style={{ fontSize: "clamp(34px, 6vw, 64px)", marginTop: 18 }}>{activeHeroSlide?.title || "Nueva colección"}</h1>
             <p className="muted hero-copy" style={{ fontSize: 18, lineHeight: 1.8, maxWidth: 620 }}>
@@ -9493,35 +9621,22 @@ export default function App() {
                 onClick={() => setCategory(OFFER_TAB_VALUE)}
                 aria-label="Ver ofertas especiales de la colección"
               >
-                <Sparkles size={16} />
                 Ver ofertas
               </a>
             </div>
-            <div className="trust-badges-row">
-              <span className="trust-badge-pill"><Truck size={14} /> Envío rápido</span>
-              <span className="trust-badge-pill"><ShieldCheck size={14} /> Pago seguro</span>
-              <span className="trust-badge-pill"><RotateCcw size={14} /> Cambios fáciles</span>
-            </div>
-          </Motion.div>
+          </div>
 
-          <Motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: ANIMATION.medium }}
-            className="hero-media-panel"
-          >
-            <button
-              type="button"
+          <div className="hero-media-panel">
+            <HeroSlideElement
+              type={heroSlideHasAction ? "button" : undefined}
               className={`hero-slide-button ${heroSlideHasAction ? "is-clickable" : "is-static"}`}
               {...heroSwipeHandlers}
-              onClick={() => heroSlideHasAction && handleHeroSlideClick(activeHeroSlide)}
-              aria-label={heroSlideHasAction ? "Abrir contenido de la portada" : "Imagen de portada"}
-              aria-disabled={!heroSlideHasAction}
+              onClick={heroSlideHasAction ? () => handleHeroSlideClick(activeHeroSlide) : undefined}
+              aria-label={heroSlideHasAction ? "Abrir contenido de la portada" : undefined}
             >
               <div className="hero-img-wrap">
                 <ImageLoadingIndicator pending={heroImagePending} />
-                <AnimatePresence mode="wait">
-                  <Motion.img
+                <img
                     key={activeHeroSlide?.image || heroIndex}
                     src={activeHeroSlide?.image || FALLBACK_IMAGE}
                     srcSet={getResponsiveImageSources(activeHeroSlide?.image || FALLBACK_IMAGE, [480, 768, 960, 1280])}
@@ -9530,20 +9645,15 @@ export default function App() {
                     loading="eager"
                     fetchPriority="high"
                     decoding="async"
-                    initial={{ opacity: 0, scale: 1.03 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.99 }}
-                    transition={{ duration: ANIMATION.medium }}
                     className="hero-img"
                     onLoad={markHeroImageReady}
                     onError={(event) => {
                       if (event.currentTarget.getAttribute("src") === FALLBACK_IMAGE) markHeroImageReady();
                       else applyImageFallback(event.currentTarget, FALLBACK_IMAGE);
                     }}
-                  />
-                </AnimatePresence>
+                />
               </div>
-            </button>
+            </HeroSlideElement>
 
             {heroSlides.length > 1 && (
               <div className="hero-slide-indicators" aria-label="Imágenes de portada">
@@ -9559,7 +9669,7 @@ export default function App() {
                 ))}
               </div>
             )}
-          </Motion.div>
+          </div>
         </div>
       </section>
 
@@ -9584,7 +9694,7 @@ export default function App() {
                     {collectionAudienceTabs.map((item) => {
                       const isActive = category === item.value;
                       return (
-                        <Motion.button
+                        <button
                           key={item.value}
                           type="button"
                           role="tab"
@@ -9605,17 +9715,14 @@ export default function App() {
                             setCategory(next.value);
                             document.getElementById(`collection-tab-${next.value}`)?.focus({ preventScroll: true });
                           }}
-                          whileTap={{ scale: 0.97 }}
                         >
                           <span className="collection-audience-label">{item.label}</span>
                           {isActive && (
-                            <Motion.span
-                              layoutId="collection-audience-active"
+                            <span
                               className="collection-audience-indicator"
-                              transition={{ type: "spring", stiffness: 420, damping: 34 }}
                             />
                           )}
-                        </Motion.button>
+                        </button>
                       );
                     })}
                   </div>
@@ -9640,7 +9747,7 @@ export default function App() {
                 <div className="filter-field filter-field-type">
                   <CustomDropdown
                     options={[
-                      { value: "Todos", label: "Todos los tipos" },
+                      { value: "Todos", label: "Todos los tipos", triggerLabel: "Tipo" },
                       ...productTypeOptions.map((item) => ({ value: item, label: item })),
                     ]}
                     value={productTypeFilter}
@@ -9650,14 +9757,27 @@ export default function App() {
                     ariaLabel="Filtrar por tipo"
                   />
                 </div>
+                <div className="filter-field filter-field-size">
+                  <CustomDropdown
+                    options={[
+                      { value: "", label: "Todas las tallas", triggerLabel: "Talla" },
+                      ...availableCatalogSizes.map((size) => ({ value: size, label: `Talla ${size}`, triggerLabel: size })),
+                    ]}
+                    value={sizeFilter}
+                    onChange={setSizeFilter}
+                    icon={Filter}
+                    placeholder="Talla"
+                    ariaLabel={sizeFilter ? `Filtrar por talla: ${sizeFilter}` : "Filtrar por talla"}
+                  />
+                </div>
                 <div className="filter-field filter-field-sort">
                   <CustomDropdown
                     options={[
-                      { value: "destacados", label: "Destacados" },
+                      { value: "destacados", label: "Destacados", triggerLabel: "Orden" },
                       { value: "nuevos", label: "Nuevos" },
                       { value: "rating", label: "Mejor valorados" },
-                      { value: "precio-asc", label: "Precio: menor a mayor" },
-                      { value: "precio-desc", label: "Precio: mayor a menor" },
+                      { value: "precio-asc", label: "Precio: menor a mayor", triggerLabel: "Precio ↑" },
+                      { value: "precio-desc", label: "Precio: mayor a menor", triggerLabel: "Precio ↓" },
                     ]}
                     value={sortBy}
                     onChange={setSortBy}
@@ -9674,7 +9794,7 @@ export default function App() {
                     {filteredProducts.length} {filteredProducts.length === 1 ? "prenda encontrada" : "prendas encontradas"}.
                   </p>
                   {catalogReady && filteredProducts.length > 0 && (
-                    <p id="catalog-page-status" className="helper-text catalog-feedback-text" role="status" aria-live="polite" aria-atomic="true">
+                    <p id="catalog-page-status" className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
                       Página {safeCatalogPage} de {totalCatalogPages} · prendas {catalogRangeStart}-{catalogRangeEnd} · {catalogPageSize} por página
                     </p>
                   )}
@@ -9687,6 +9807,7 @@ export default function App() {
                       setSearch("");
                       setCategory("Todos");
                       setProductTypeFilter("Todos");
+                      setSizeFilter("");
                       setSortBy("destacados");
                     }}
                   >
@@ -9731,6 +9852,7 @@ export default function App() {
                     key={product.id}
                     product={product}
                     selection={selections[product.id]}
+                    sizeFilter={sizeFilter}
                     onChange={handleSelection}
                     onOpenDetail={openProductDetail}
                     onAddToCart={addToCart}
@@ -9756,6 +9878,7 @@ export default function App() {
 
           <OuterwearFinder
             settings={storeSettings.outerwearFinder}
+            ready={catalogReady}
             onApplySelection={handleOuterwearFinderSelection}
             onBrowseAll={handleOuterwearFinderBrowseAll}
           />
@@ -9764,12 +9887,8 @@ export default function App() {
       </main>
 
       {recentlyViewedProducts.length > 0 && (
-        <Motion.section
+        <section
           className="haute-viewed-section section-shell"
-          initial={{ opacity: 0, y: 18 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: ANIMATION.medium }}
           aria-labelledby="recently-viewed-title"
         >
           <div className="container">
@@ -9797,13 +9916,9 @@ export default function App() {
                 const itemCode = `#${String(index + 1).padStart(2, "0")}`;
 
                 return (
-                  <Motion.article
+                  <article
                     key={product.id}
                     className="haute-glass-card"
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ duration: 0.22, ease: ANIMATION.easeOut }}
                   >
                     <button
                       type="button"
@@ -9851,21 +9966,17 @@ export default function App() {
                         </div>
                       </div>
                     </button>
-                  </Motion.article>
+                  </article>
                 );
               })}
             </div>
           </div>
-        </Motion.section>
+        </section>
       )}
 
-      <Motion.footer
+      <footer
         id="contacto"
         className="footer section-shell"
-        initial={{ opacity: 0, y: 24 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={{ duration: ANIMATION.medium }}
       >
         <div className="container">
           <div className="footer-card">
@@ -9986,9 +10097,9 @@ export default function App() {
             </p>
           </div>
         </div>
-      </Motion.footer>
+      </footer>
       </>)}
-      </>
-    </MotionConfig>
+      </div>
+    </>
   );
 }

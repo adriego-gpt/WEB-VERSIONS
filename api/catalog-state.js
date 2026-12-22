@@ -1,11 +1,14 @@
 
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { normalizeMaintenanceSettings } from "../src/domain/store/maintenance.js";
 import { fetchWithTimeout } from "./_lib/network.js";
 import { notifyIndexNowInProduction } from "./_lib/indexNow.js";
 import { FILE_SECURITY } from "../src/constants/product.js";
 import { bumpRealtimeMeta, getStoreBackend, readStore, updateStore } from "./_lib/store.js";
+import { requireAdminCsrf, resolveAdminAuth } from "./_lib/adminAuth.js";
+import { sanitizeRestock, commitRestock } from './_lib/inventoryRestock.js';
+import { commitDocumentOperation, listDocuments } from './_lib/inventoryDocuments.js';
 import {
   sanitizeAdminCatalogPayload,
   sanitizeContactSettings,
@@ -19,14 +22,10 @@ import {
   isOriginAllowed,
   monitorApiRequest,
   normalizeLine,
-  parseCookies,
   requireJsonBody,
-  requireCsrf,
   setCommonSecurityHeaders,
-  verifySignedToken,
 } from "./_lib/security.js";
 
-const ADMIN_COOKIE_NAME = "adriego_admin_session";
 const ENDPOINT_NAME = "catalog-state";
 const MAX_PRODUCT_IMAGE_BYTES = FILE_SECURITY.maxCatalogImageBytes;
 const ALLOWED_PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -54,13 +53,6 @@ function buildSanitizedCatalogPayload(store = {}) {
 function getCatalogVersion(store = {}) {
   return Math.max(0, Math.floor(Number(store?.meta?.realtime?.catalogVersion) || 0));
 }
-function resolveAdminSession(req) {
-  const sessionSecret = String(process.env.ADMIN_SESSION_SECRET || "").trim();
-  if (!sessionSecret) return null;
-  const cookies = parseCookies(req.headers?.cookie || "");
-  return verifySignedToken(cookies[ADMIN_COOKIE_NAME] || cookies.atelier_admin_session || "", sessionSecret);
-}
-
 function normalizeImageKitEndpoint(value = "") {
   try {
     const parsed = new URL(String(value || "").trim());
@@ -216,9 +208,33 @@ export default async function handler(req, res) {
 
   const action = normalizeLine(req.query?.action || "get").toLowerCase();
   const isPublicRead = action === "get-public";
-  const adminSession = isPublicRead ? null : resolveAdminSession(req);
-  const isAdmin = Boolean(adminSession);
+  const adminAuth = isPublicRead ? null : await resolveAdminAuth(req);
+  const isAdmin = Boolean(adminAuth);
   const clientIp = getClientIp(req);
+
+  if (action === 'inventory-documents') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (!isAdmin) return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', message: 'Inicia sesión como administrador.' });
+    if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ ok: false, message: 'Method not allowed' });
+    if (req.method === 'POST' && !requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
+    const limit = await consumeRateLimit('inventory-documents-admin', clientIp, 150, 10 * 60 * 1000, { endpoint: ENDPOINT_NAME, ip: clientIp });
+    if (!limit.ok) { res.setHeader('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000))); return res.status(429).json({ ok: false, message: 'Espera antes de volver a cargar o guardar documentos.' }); }
+    try {
+      if (req.method === 'GET') return res.status(200).json({ ok: true, ...listDocuments(await readStore(), req.query) });
+      const body = requireJsonBody(req, res, { endpoint: ENDPOINT_NAME });
+      if (!body) return;
+      let result;
+      const next = await updateStore(draft => {
+        result = commitDocumentOperation(draft, body, { actor: adminAuth.session?.sub || 'Administrador', hash: value => createHash('sha256').update(value).digest('hex') });
+        if (result.events.length) bumpRealtimeMeta(draft, ['catalog']);
+        return draft;
+      });
+      return res.status(result.replayed ? 200 : 201).json({ ok: true, protocol: 1, ...result, catalogVersion: getCatalogVersion(next) });
+    } catch (error) {
+      if ([400, 404, 409, 413].includes(error?.status)) return res.status(error.status).json({ ok: false, code: error.code, message: error.message });
+      return res.status(503).json({ ok: false, code: 'DOCUMENT_TRANSACTION_FAILED', message: 'No se pudo confirmar la operación. Conserva el mismo intento y comprueba el documento antes de repetir.' });
+    }
+  }
 
   if (action === "image-upload") {
     if (!isOriginAllowed(req, getAllowedOrigins(process.env.ADMIN_ALLOWED_ORIGIN))) {
@@ -229,7 +245,7 @@ export default async function handler(req, res) {
       res.status(405).json({ ok: false, message: "Method not allowed" });
       return;
     }
-    if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+    if (!requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
     if (!isAdmin) {
       res.status(401).json({ ok: false, message: "No autorizado" });
       return;
@@ -330,7 +346,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (action !== "sync" && action !== "sync-contact" && action !== "sync-maintenance") {
+  if (action !== "sync" && action !== "sync-contact" && action !== "sync-maintenance" && action !== 'inventory-restock') {
     res.status(400).json({ ok: false, message: "Accion no valida" });
     return;
   }
@@ -340,7 +356,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+  if (!requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
 
   if (!isAdmin) {
     res.status(401).json({ ok: false, message: "No autorizado" });
@@ -359,6 +375,25 @@ export default async function handler(req, res) {
 
   const body = requireJsonBody(req, res, { endpoint: ENDPOINT_NAME });
   if (!body) return;
+
+  if (action === 'inventory-restock') {
+    const parsed = sanitizeRestock(body);
+    if (parsed.error) return res.status(parsed.error.status).json({ ok: false, ...parsed.error });
+    let result;
+    let nextStore;
+    try {
+      nextStore = await updateStore(draft => {
+        result = commitRestock(draft, parsed.value, adminAuth?.session?.sub || '');
+        if (!result.error && !result.replayed) bumpRealtimeMeta(draft, ['catalog']);
+        return draft;
+      });
+    } catch (error) {
+      if (error?.code === 'ARCHIVE_CAPACITY') return res.status(409).json({ ok: false, code: error.code, message: error.message });
+      return res.status(503).json({ ok: false, code: 'RESTOCK_TRANSACTION_FAILED', message: 'No se pudo confirmar la reposición. Comprueba la misma entrada antes de intentar otra.' });
+    }
+    if (result.error) return res.status(result.error.status).json({ ok: false, ...result.error });
+    return res.status(result.replayed ? 200 : 201).json({ ok: true, batch: result.batch, stockEvents: result.events, replayed: result.replayed, catalogVersion: getCatalogVersion(nextStore) });
+  }
 
   if (action === "sync-maintenance") {
     if (typeof body?.maintenanceSettings?.enabled !== "boolean") {
@@ -418,9 +453,15 @@ export default async function handler(req, res) {
     res.status(400).json({
       ok: false,
       code: "INVALID_CATALOG_VERSION",
-      message: "baseCatalogVersion es requerido para guardar el catalogo.",
+      message: "baseCatalogVersion es requerido para guardar el catálogo.",
     });
     return;
+  }
+  // Only an explicit settings save may change maintenance. Ordinary catalog saves
+  // (including older admin tabs) must keep the server's current switch untouched.
+  const updateMaintenanceSettings = body?.updateMaintenanceSettings === true;
+  if (updateMaintenanceSettings && typeof body?.data?.storeSettings?.maintenanceSettings?.enabled !== "boolean") {
+    return res.status(400).json({ ok: false, message: "Indica si el mantenimiento está activo." });
   }
   const sanitized = sanitizeAdminCatalogPayload(body?.data && typeof body.data === "object" ? body.data : {});
   const pendingInventoryMovement = sanitizePhysicalStockEvents(body?.data?.inventoryMovement ? [body.data.inventoryMovement] : [])[0] || null;
@@ -441,7 +482,12 @@ export default async function handler(req, res) {
     draft.products = sanitized.products;
     draft.coupons = sanitized.coupons;
     draft.contactSettings = sanitized.contactSettings;
-    draft.storeSettings = { ...sanitized.storeSettings, maintenanceSettings: normalizeMaintenanceSettings(draft.storeSettings?.maintenanceSettings) };
+    draft.storeSettings = {
+      ...sanitized.storeSettings,
+      maintenanceSettings: normalizeMaintenanceSettings(
+        updateMaintenanceSettings ? sanitized.storeSettings.maintenanceSettings : draft.storeSettings?.maintenanceSettings,
+      ),
+    };
     draft.productTypes = sanitized.productTypeRecords;
     draft.filterTags = sanitized.filterTagRecords;
     const retainedImagePaths = collectCatalogImagePaths(draft, imageKitEndpoint);
@@ -466,7 +512,7 @@ export default async function handler(req, res) {
     res.status(409).json({
       ok: false,
       code: "CATALOG_VERSION_CONFLICT",
-      message: "El catalogo cambio en otra sesion. Recarga antes de guardar.",
+      message: "El catálogo cambió en otra sesión. Recarga antes de guardar.",
       currentVersion: conflictState.currentVersion,
       currentState: {
         ...conflictState.currentState,

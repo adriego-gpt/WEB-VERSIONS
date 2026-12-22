@@ -52,7 +52,7 @@ export function SeoSettingsPanel({ settings, onSave }) {
   const previewAssets = {
     faviconUrl: draft.seoSettings.faviconUrl ? preview.faviconUrl : "/adriego-icon.png",
     logoUrl: draft.seoSettings.logoUrl ? preview.logoUrl : "/adriego-logo.png",
-    imageUrl: draft.seoSettings.imageUrl ? preview.imageUrl : "/adriego-share.png",
+    imageUrl: draft.seoSettings.imageUrl ? preview.imageUrl : "/adriego-share.jpg",
   };
   const markChanged = () => { dirtyRef.current = true; setDirty(true); setFeedback(null); };
   const update = (key, value) => { markChanged(); setDraft(previous => ({ ...previous, [key]: value })); };

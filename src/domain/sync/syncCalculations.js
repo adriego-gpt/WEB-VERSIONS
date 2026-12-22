@@ -113,6 +113,34 @@ export function calculateSyncTriggers(previousVersions = {}, nextVersions = {}, 
 }
 
 /**
+ * Catalog reads are allowed to arrive out of order. Once a snapshot has been
+ * applied, only a newer revision may replace it. The one exception is the
+ * response to the save that just completed: it is the server-confirmed source
+ * of truth even though the client has already advanced its known revision.
+ */
+export function shouldApplyCatalogSnapshot({
+  appliedVersion,
+  incomingVersion,
+  hasAppliedSnapshot = Number.isInteger(Number(appliedVersion)),
+  source = "remote",
+} = {}) {
+  if (source === "confirmed-write") return true;
+
+  const incoming = Number(incomingVersion);
+  const applied = Number(appliedVersion);
+  const hasIncomingVersion = Number.isInteger(incoming) && incoming >= 0;
+  const hasAppliedVersion = Number.isInteger(applied) && applied >= 0;
+
+  // The first complete catalog response initializes the client, including a
+  // valid empty catalog at revision zero.
+  if (!hasAppliedSnapshot) return hasIncomingVersion;
+  // A response without a revision cannot prove that it is newer.
+  if (!hasIncomingVersion) return false;
+  if (!hasAppliedVersion) return true;
+  return incoming > applied;
+}
+
+/**
  * Checks whether an initial catalog load came from cache and requires background revalidation.
  * 
  * @param {{ ok: boolean, data?: unknown, cache?: { hit?: boolean } }} loadResult 

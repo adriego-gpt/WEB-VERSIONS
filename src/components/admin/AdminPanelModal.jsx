@@ -1,6 +1,6 @@
 import { isValidEmail } from '../../utils';
 import React, { Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { RotateCcw, Plus, Package, UserRound, Navigation, ShieldCheck, Search, PencilLine, Mail, Copy, Trash2, CheckCircle2, Star, Link, Eye, EyeOff, AlertCircle, AlertTriangle, Play, RefreshCw, Upload, Image as ImageIcon, MapPin, SearchX, Clock, CreditCard, Tag, Tags, X, Image, ChevronDown, SlidersHorizontal, ZoomIn, MessageCircle, ExternalLink, Truck } from 'lucide-react';
+import { RotateCcw, Plus, Package, UserRound, Navigation, ShieldCheck, Search, PencilLine, Mail, Copy, Trash2, CheckCircle2, Star, Link, Eye, EyeOff, AlertCircle, AlertTriangle, Play, RefreshCw, Upload, Image as ImageIcon, MapPin, SearchX, Clock, CreditCard, Tag, Tags, X, Image, ChevronDown, SlidersHorizontal, ZoomIn, MessageCircle, ExternalLink, Truck, Menu } from 'lucide-react';
 import { ShowcaseProductCard } from "../catalog/ShowcaseProductCard";
 import { CatalogProductCard } from "../catalog/CatalogProductCard";
 import { ProductDraftPreview } from '../products/ProductDraftPreview';
@@ -96,6 +96,7 @@ export function AdminPanelModal({
   onImportCatalog,
   onCreatePhotoDraft,
   onAdjustInventory,
+  changeCatalogPrincipalColor,
   physicalStockEvents = [],
   offersSaving,
   adminCatalogProducts,
@@ -120,6 +121,7 @@ export function AdminPanelModal({
   handleProductFieldChange,
   setContactDraft,
   contactDraft,
+  contactSettings,
   saveContactConfiguration,
   contactSaveBusy,
   bankQrUploadBusy,
@@ -290,6 +292,23 @@ export function AdminPanelModal({
   const [inventoryFeedback, setInventoryFeedback] = useState(null);
   const [inventoryBusy, setInventoryBusy] = useState(false);
   const [inventoryMovements, setInventoryMovements] = useState(loadInventoryMovements);
+  const [adminNavigationOpen, setAdminNavigationOpen] = useState(false);
+  const [storeSettingsSubtab, setStoreSettingsSubtab] = useState("operacion");
+  const storeSettingsTabIds = ["operacion", "identidad", "selector", "slides"];
+  const handleStoreSettingsTabKeyDown = (event) => {
+    const currentIndex = storeSettingsTabIds.indexOf(storeSettingsSubtab);
+    let nextIndex;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % storeSettingsTabIds.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + storeSettingsTabIds.length) % storeSettingsTabIds.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = storeSettingsTabIds.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = storeSettingsTabIds.at(nextIndex);
+    if (!nextTab) return;
+    setStoreSettingsSubtab(nextTab);
+    event.currentTarget.querySelector(`#store-settings-tab-${nextTab}`)?.focus();
+  };
   const visibleInventoryMovements = useMemo(() => {
     const byId = new Map();
     [...inventoryMovements, ...physicalStockEvents].forEach((movement) => {
@@ -297,10 +316,6 @@ export function AdminPanelModal({
     });
     return [...byId.values()].sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0)).slice(0, 20);
   }, [inventoryMovements, physicalStockEvents]);
-  const inventoryProduct = useMemo(
-    () => products.find((product) => String(product.id) === String(inventoryProductId)) || null,
-    [inventoryProductId, products],
-  );
   const selectedInventoryVariant = useMemo(() => {
     try {
       const parsed = JSON.parse(inventoryVariantKey || "[]");
@@ -321,6 +336,8 @@ export function AdminPanelModal({
   const selectInventoryVariant = useCallback((productId, color, size) => {
     setInventoryProductId(String(productId));
     setInventoryVariantKey(JSON.stringify([color, size]));
+    setInventoryDelta("");
+    setInventoryReason("");
     setInventoryFeedback(null);
     window.requestAnimationFrame(() => document.getElementById("inventory-delta")?.focus());
   }, []);
@@ -455,6 +472,15 @@ export function AdminPanelModal({
     if (inventoryBusy) return;
     let variant = [];
     try { variant = JSON.parse(inventoryVariantKey); } catch { variant = []; }
+    const delta = Number(inventoryDelta);
+    const reason = inventoryReason.trim();
+    if (!inventoryProductId || variant.length < 2 || !Number.isSafeInteger(delta) || delta === 0 || !reason) {
+      setInventoryFeedback({
+        tone: "error",
+        message: "Selecciona una variante, indica una cantidad entera distinta de cero y explica el motivo.",
+      });
+      return;
+    }
     setInventoryBusy(true);
     setInventoryFeedback(null);
     try {
@@ -462,8 +488,8 @@ export function AdminPanelModal({
         productId: inventoryProductId,
         color: variant[0],
         size: variant[1],
-        delta: Number(inventoryDelta),
-        reason: inventoryReason,
+        delta,
+        reason,
       });
       if (!result?.ok) {
         setInventoryFeedback({ tone: "error", message: result?.message || "No se pudo guardar el movimiento." });
@@ -511,7 +537,7 @@ export function AdminPanelModal({
         { id: "catalogo", label: "Catálogo", description: "Busca, filtra y administra todos los productos.", icon: Package },
         { id: "producto", label: productForm.id ? "Editar producto" : "Nuevo producto", description: "Información, variantes, fotografías y publicación.", icon: Plus },
         { id: "importar", label: "Importar", description: "Crea productos desde fotos o valida un catálogo CSV antes de guardarlo.", icon: Upload },
-        { id: "inventario", label: "Inventario", description: "Controla existencias y registra cada movimiento.", icon: Package, badge: adminLowStockCount + adminOutOfStockCount },
+        { id: "inventario", label: "Inventario", description: "Controla existencias y registra cada movimiento.", icon: Package, badge: adminLowStockCount + adminOutOfStockCount, badgeLabel: "alertas de stock" },
         { id: "ofertas", label: "Ofertas", description: "Configura precios promocionales y cambios pendientes.", icon: Star },
         { id: "cupones", label: "Cupones", description: "Crea reglas, vigencias y simulaciones de descuento.", icon: Tag },
       ],
@@ -519,7 +545,7 @@ export function AdminPanelModal({
     {
       label: "Clientes",
       tabs: [
-        { id: "pedidos", label: "Pedidos", description: "Prioriza, prepara y da seguimiento a las órdenes.", icon: Truck, badge: adminPendingOrders },
+        { id: "pedidos", label: "Pedidos", description: "Prioriza, prepara y da seguimiento a las órdenes.", icon: Truck, badge: adminPendingOrders, badgeLabel: "pedidos pendientes" },
         { id: "usuarios", label: "Clientes", description: "Consulta cuentas y datos necesarios para atender pedidos.", icon: UserRound },
       ],
     },
@@ -714,7 +740,30 @@ export function AdminPanelModal({
     if (tabId === "producto" && adminTab !== "producto") {
       resetEditor?.();
     }
+    setAdminNavigationOpen(false);
     setAdminTab(tabId);
+  };
+
+  const storeDraftSnapshot = useMemo(() => JSON.stringify(storeDraft || {}), [storeDraft]);
+  const storeSettingsSnapshot = useMemo(() => JSON.stringify(storeSettings || {}), [storeSettings]);
+  const hasStoreDraftChanges = storeDraftSnapshot !== storeSettingsSnapshot;
+  const hasContactDraftChanges = JSON.stringify(contactDraft || {}) !== JSON.stringify(contactSettings || {});
+  const hasUnsavedSettings = hasStoreDraftChanges || hasContactDraftChanges;
+  const outerwearFinderImage = String(storeDraft?.outerwearFinder?.image || "");
+  const outerwearFinderImageIsInline = outerwearFinderImage.startsWith("data:image/");
+
+  useEffect(() => {
+    if (!open || !hasUnsavedSettings || typeof window === "undefined") return undefined;
+    const warnBeforeLeaving = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
+  }, [hasUnsavedSettings, open]);
+
+  const closeAdminWorkspace = () => {
+    onClose?.();
   };
 
   if (!open) return null;
@@ -806,12 +855,30 @@ export function AdminPanelModal({
     invalidContentType: 0,
     payloadTooLarge: 0,
   });
+  const securityEndpointRows = metricsEndpoints
+    .map(([name, stats]) => ({
+      name,
+      stats: stats || {},
+      requests: Number(stats?.requests) || 0,
+      errors: Number(stats?.errors) || 0,
+    }))
+    .sort((left, right) => right.errors - left.errors || right.requests - left.requests);
+  const endpointsWithErrors = securityEndpointRows.filter((entry) => entry.errors > 0).length;
   const activeOrderFilterCount = [
     orderStatusFilter !== "all",
     orderDeliveryFilter !== "all",
     orderDateFilter !== "all",
     Boolean(orderCustomerFilter.trim()),
   ].filter(Boolean).length;
+  const hasOrderSearchOrFilters = activeOrderFilterCount > 0 || Boolean(orderSearch.trim());
+  const activeOrderQuickViewLabel = {
+    pending: "Por revisar",
+    risk: "En riesgo",
+    preparing: "Preparando",
+    sent: "Enviados",
+    pickup: "Retiro",
+    all: "Todos",
+  }[orderQuickView] || "esta vista";
   const activeTabMeta = tabGroups.flatMap((group) => group.tabs).find((tab) => tab.id === adminTab)
     || tabGroups[0].tabs[0];
 
@@ -825,7 +892,17 @@ export function AdminPanelModal({
               <h3>Adriego Admin</h3>
               <p>Tu centro de operación.</p>
             </div>
-            <nav className="admin-nav-groups" aria-label="Secciones administrativas">
+            <button
+              type="button"
+              className="admin-nav-toggle"
+              onClick={() => setAdminNavigationOpen((current) => !current)}
+              aria-expanded={adminNavigationOpen}
+              aria-controls="admin-navigation"
+            >
+              {adminNavigationOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+              <span>{adminNavigationOpen ? "Cerrar secciones" : "Secciones"}</span>
+            </button>
+            <nav id="admin-navigation" className={`admin-nav-groups${adminNavigationOpen ? " is-open" : ""}`} aria-label="Secciones administrativas">
               {tabGroups.map((group) => (
                 <div className="admin-nav-group" key={group.label}>
                   <p className="admin-nav-group-label">{group.label}</p>
@@ -839,14 +916,14 @@ export function AdminPanelModal({
                         >
                           {React.createElement(tab.icon, { size: 16, "aria-hidden": true })}
                           <span>{tab.label}</span>
-                          {Number(tab.badge) > 0 && <em aria-label={`${tab.badge} pendientes`}>{Math.min(tab.badge, 99)}</em>}
+                          {Number(tab.badge) > 0 && <em aria-label={`${tab.badge} ${tab.badgeLabel || "pendientes"}`}>{Math.min(tab.badge, 99)}</em>}
                         </button>
                     ))}
                   </div>
                 </div>
               ))}
             </nav>
-            <button type="button" className="btn btn-outline admin-panel-close-btn" onClick={(e) => { e.preventDefault(); onClose?.(); }}><ExternalLink size={16} />Volver a la tienda</button>
+            <button type="button" className="btn btn-outline admin-panel-close-btn" onClick={(e) => { e.preventDefault(); closeAdminWorkspace(); }}><ExternalLink size={16} />Volver a la tienda</button>
           </div>
 
           <div className="admin-modal-content" id="admin-main-content" tabIndex="-1">
@@ -877,7 +954,7 @@ export function AdminPanelModal({
                     <RefreshCw size={13} /> Reintentar
                   </button>
                 )}
-                <button type="button" className="btn btn-outline" onClick={(e) => { e.preventDefault(); onClose?.(); }}><ExternalLink size={16} />Ver tienda</button>
+                <button type="button" className="btn btn-outline" onClick={(e) => { e.preventDefault(); closeAdminWorkspace(); }}><ExternalLink size={16} />Ver tienda</button>
               </div>
             </header>
             {(editorMessage || editorError) && (
@@ -907,16 +984,17 @@ export function AdminPanelModal({
                     )}
                   />
 
-                  <div className="admin-kpi-grid" style={{ marginTop: 18 }}>
-                    <div
-                      className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => { setAdminCatalogQuery(""); setCatalogQuickView("all"); setAdminTab("catalogo"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdminCatalogQuery(""); setCatalogQuickView("all"); setAdminTab("catalogo"); } }}
-                    >
-                      <p className="admin-kpi-title">Productos</p>
-                      <strong className="admin-kpi-value">{adminProductCount}</strong>
+                  <div className="admin-kpi-grid admin-kpi-grid--summary" style={{ marginTop: 18 }}>
+                    <div className="admin-kpi-card">
+                      <button
+                        type="button"
+                        className="admin-kpi-main-action"
+                        onClick={() => { setAdminCatalogQuery(""); setCatalogQuickView("all"); setAdminTab("catalogo"); }}
+                        aria-label={`Ver los ${adminProductCount} productos del catálogo`}
+                      >
+                        <span className="admin-kpi-title">Productos</span>
+                        <strong className="admin-kpi-value">{adminProductCount}</strong>
+                      </button>
                       <div className="admin-kpi-actions-row">
                         <button
                           type="button"
@@ -947,77 +1025,55 @@ export function AdminPanelModal({
                       </div>
                     </div>
 
-                    <div
+                    <button
+                      type="button"
                       className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
                       onClick={() => { setAdminCatalogQuery(""); setCatalogQuickView("all"); setAdminTab("catalogo"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdminCatalogQuery(""); setCatalogQuickView("all"); setAdminTab("catalogo"); } }}
                     >
-                      <p className="admin-kpi-title">Cobertura de catálogo</p>
+                      <span className="admin-kpi-title">Cobertura de catálogo</span>
                       <strong className="admin-kpi-value">{adminColorVariantCount}</strong>
-                      <p className="admin-kpi-hint">{adminPhotoCount} fotos cargadas · Ver catálogo</p>
-                    </div>
+                      <span className="admin-kpi-hint">{adminPhotoCount} fotos cargadas · Ver catálogo</span>
+                    </button>
 
-                    <div
+                    <button
+                      type="button"
                       className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
                       onClick={() => { setOrderQuickView("pending"); setAdminTab("pedidos"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOrderQuickView("pending"); setAdminTab("pedidos"); } }}
                     >
-                      <p className="admin-kpi-title">Pedidos pendientes</p>
+                      <span className="admin-kpi-title">Pedidos pendientes</span>
                       <strong className="admin-kpi-value">{adminPendingOrders}</strong>
-                      <p className="admin-kpi-hint">{adminOrdersToday} pedidos hoy · Ver pendientes</p>
-                    </div>
+                      <span className="admin-kpi-hint">{adminOrdersToday} pedidos hoy · Ver pendientes</span>
+                    </button>
 
-                    <div
+                    <button
+                      type="button"
                       className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
                       onClick={() => setAdminTab("usuarios")}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdminTab("usuarios"); } }}
                     >
-                      <p className="admin-kpi-title">Usuarios registrados</p>
+                      <span className="admin-kpi-title">Usuarios registrados</span>
                       <strong className="admin-kpi-value">{adminRegisteredUsers}</strong>
-                      <p className="admin-kpi-hint">Gestionar cuentas de clientes</p>
-                    </div>
+                      <span className="admin-kpi-hint">Gestionar cuentas de clientes</span>
+                    </button>
 
-                    <div
+                    <button
+                      type="button"
                       className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
                       onClick={() => { setOrderQuickView("all"); setAdminTab("pedidos"); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOrderQuickView("all"); setAdminTab("pedidos"); } }}
                     >
-                      <p className="admin-kpi-title">Ventas acumuladas</p>
+                      <span className="admin-kpi-title">Ventas acumuladas</span>
                       <strong className="admin-kpi-value" style={{ fontSize: 20 }}>{currency(adminRevenueTotal)}</strong>
-                      <p className="admin-kpi-hint">Ticket promedio: {currency(adminAverageOrderTotal)}</p>
-                    </div>
+                      <span className="admin-kpi-hint">Ticket promedio: {currency(adminAverageOrderTotal)}</span>
+                    </button>
 
-                    <div
+                    <button
+                      type="button"
                       className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
                       onClick={() => setAdminTab("seguridad")}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdminTab("seguridad"); } }}
                     >
-                      <p className="admin-kpi-title">Eventos de seguridad</p>
+                      <span className="admin-kpi-title">Eventos de seguridad</span>
                       <strong className="admin-kpi-value">{securityTotals.rateLimited + securityTotals.csrfRejected + securityTotals.errors}</strong>
-                      <p className="admin-kpi-hint">Ver panel de seguridad</p>
-                    </div>
-
-                    <div
-                      className="admin-kpi-card is-interactive"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setAdminTab("seguridad")}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdminTab("seguridad"); } }}
-                    >
-                      <p className="admin-kpi-title">Última lectura</p>
-                      <strong className="admin-kpi-value" style={{ fontSize: 16 }}>{formatAdminTimestamp(securityMetricsUpdatedAt || securityMetrics?.generatedAt)}</strong>
-                      <p className="admin-kpi-hint">Monitoreo en tiempo real</p>
-                    </div>
+                      <span className="admin-kpi-hint">Ver panel de seguridad</span>
+                    </button>
                   </div>
 
                   <div className="admin-quick-actions" style={{ marginTop: 18 }}>
@@ -1218,26 +1274,28 @@ export function AdminPanelModal({
             {adminTab === "inventario" && (
               <div className="admin-tab-panel">
                 <section className="admin-workspace admin-inventory-workspace">
-                  <AdminSectionHeader title="Inventario" description="Consulta cada color y talla, detecta faltantes y registra movimientos sin salir de esta sección." meta={<span className="admin-count-label">{inventoryStats.out + inventoryStats.low} variantes requieren atención</span>} />
+                  <AdminSectionHeader title="Inventario" description="Consulta cada color y talla, detecta faltantes y registra movimientos sin salir de esta sección." meta={<span className="admin-count-label">{inventoryStats.out + inventoryStats.low} variantes requieren atención</span>} actions={<button className="btn btn-outline" type="button" onClick={() => { resetEditor(); setAdminTab("producto"); }}><Plus size={16} />Agregar producto</button>} />
                   <div className="inventory-summary-strip" aria-label="Resumen de inventario">
                     <div><strong>{inventoryStats.units}</strong><span>Unidades totales</span></div>
                     <div className="is-warning"><strong>{inventoryStats.low}</strong><span>Variantes con stock bajo</span></div>
                     <div className="is-danger"><strong>{inventoryStats.out}</strong><span>Variantes agotadas</span></div>
                   </div>
-                  <form className="inventory-adjustment-form" onSubmit={submitInventoryMovement}>
-                    <div className="inventory-adjustment-heading"><strong>Registrar movimiento</strong><span>Pulsa una cantidad en la matriz o elige la variante manualmente. Usa un valor positivo para entrada y negativo para salida.</span></div>
-                    <label><span>Producto</span><select className="select" value={inventoryProductId} onChange={(event) => { setInventoryProductId(event.target.value); setInventoryVariantKey(""); }}><option value="">Seleccionar producto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-                    <label><span>Variante</span><select className="select" value={inventoryVariantKey} disabled={!inventoryProduct} onChange={(event) => setInventoryVariantKey(event.target.value)}><option value="">Seleccionar variante</option>{(inventoryProduct?.variants || []).map((variant) => <option key={`${variant.color}-${variant.size}`} value={JSON.stringify([variant.color, variant.size])}>{variant.color} / {variant.size} · {variant.stock || 0} disponibles</option>)}</select></label>
-                    <label><span>Cantidad</span><input id="inventory-delta" className="input" type="number" step="1" placeholder="Ej. 5 o -2" value={inventoryDelta} onChange={(event) => setInventoryDelta(event.target.value)} /></label>
-                    <label className="inventory-reason-field"><span>Motivo</span><input className="input" maxLength={120} placeholder="Ej. Conteo físico o devolución" value={inventoryReason} onChange={(event) => setInventoryReason(event.target.value)} /></label>
-                    <button className="btn btn-primary" type="submit" disabled={inventoryBusy || !inventoryProductId || selectedInventoryVariant.length < 2}>{inventoryBusy ? "Guardando…" : "Guardar movimiento"}</button>
-                    {inventoryFeedback && <div className={`status-message status-${inventoryFeedback.tone}`} role="status" aria-live="polite">{inventoryFeedback.message}</div>}
-                  </form>
                   <InventoryMatrixPanel
                     products={products}
                     selectedProductId={inventoryProductId}
                     selectedVariant={selectedInventoryVariant}
                     onSelectVariant={selectInventoryVariant}
+                    onEditProduct={startEditingProduct}
+                    onSetPrincipalColor={changeCatalogPrincipalColor}
+                    adjustment={{
+                      delta: inventoryDelta,
+                      reason: inventoryReason,
+                      busy: inventoryBusy,
+                      feedback: inventoryFeedback,
+                      onDeltaChange: setInventoryDelta,
+                      onReasonChange: setInventoryReason,
+                      onSubmit: submitInventoryMovement,
+                    }}
                   />
                   {visibleInventoryMovements.length > 0 && <div className="inventory-movement-log"><strong>Movimientos recientes</strong>{visibleInventoryMovements.slice(0, 12).map((movement) => <div key={movement.id}><span>{new Intl.DateTimeFormat("es-EC", { dateStyle: "short", timeStyle: "short" }).format(new Date(movement.createdAt))}</span><b>{movement.productName} · {movement.color}/{movement.size}</b><em className={movement.delta > 0 ? "is-positive" : "is-negative"}>{movement.delta > 0 ? "+" : ""}{movement.delta}</em><span>{movement.reason}{movement.status === "reverted" ? " · Deshecho" : ""}</span></div>)}</div>}
                 </section>
@@ -1341,7 +1399,7 @@ export function AdminPanelModal({
                         <div style={{ display: "grid", gap: 12 }}>
                           <div>
                             <p style={{ margin: 0, fontWeight: 600 }}>Tipo de producto</p>
-                            <p className="helper-text">Ahora tambien puedes editarlo o eliminarlo desde la pestana "Tipos y filtros".</p>
+                            <p className="helper-text">Ahora también puedes editarlo o eliminarlo desde la pestaña "Tipos y filtros".</p>
                           </div>
                           <select className="select" value={productForm.productType} onChange={(event) => handleProductFieldChange("productType", event.target.value)}>
                             {productTypeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -1529,7 +1587,7 @@ export function AdminPanelModal({
               <div className="admin-tab-panel entity-columns">
                 <ManagedEntitiesEditor
                   title="Tipos de producto"
-                  description="Edita, ocualta o elimina tipos sin romper productos asociados. Si un tipo esta en uso, puedes reasignar sus productos antes de borrarlo."
+                  description="Edita, oculta o elimina tipos sin romper productos asociados. Si un tipo está en uso, puedes reasignar sus productos antes de borrarlo."
                   icon={Tag}
                   records={productTypeRecords}
                   products={products}
@@ -1610,14 +1668,14 @@ export function AdminPanelModal({
                   <div className="settings-grid" style={{ marginTop: 18 }}>
                     <label className="entity-field admin-full"><span>Nombre del responsable o razón social</span><input className="input" value={contactDraft.legalBusinessName || ""} maxLength={160} onChange={(event) => setContactDraft((previous) => ({ ...previous, legalBusinessName: event.target.value }))} /><small className="helper-text">Se publica en privacidad para identificar al responsable del tratamiento de datos.</small></label>
                     <label className="entity-field admin-full"><span>Domicilio legal del negocio</span><input className="input" value={contactDraft.legalAddress || ""} maxLength={280} onChange={(event) => setContactDraft((previous) => ({ ...previous, legalAddress: event.target.value }))} /><small className="helper-text">Puede diferir del punto de retiro. Si lo dejas vacío se muestra la dirección del local.</small></label>
-                    <div className="admin-full"><input className="input" placeholder="Direccion del local" value={contactDraft.address} onChange={(event) => setContactDraft((previous) => ({ ...previous, address: event.target.value }))} /></div>
-                    <input className="input" placeholder="Numero de WhatsApp para pedidos" value={contactDraft.whatsappNumber} onChange={(event) => setContactDraft((previous) => ({ ...previous, whatsappNumber: event.target.value }))} />
-                    <input className="input" placeholder="Enlace directo de WhatsApp (opcional)" value={contactDraft.whatsappLink} onChange={(event) => setContactDraft((previous) => ({ ...previous, whatsappLink: event.target.value }))} />
-                    <input className="input" placeholder="Telefono de contacto (opcional)" value={contactDraft.phone || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, phone: event.target.value }))} />
-                    <input className="input" placeholder="Correo de contacto (opcional)" value={contactDraft.email || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, email: event.target.value }))} />
-                    <input className="input" placeholder="Google Maps (maps.app.goo.gl/...)" value={contactDraft.mapsLink || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, mapsLink: event.target.value }))} />
+                    <label className="entity-field admin-full"><span>Dirección del local</span><input className="input" placeholder="Dirección completa" value={contactDraft.address} onChange={(event) => setContactDraft((previous) => ({ ...previous, address: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Número de WhatsApp para pedidos</span><input className="input" type="tel" placeholder="Ej. 099…" value={contactDraft.whatsappNumber} onChange={(event) => setContactDraft((previous) => ({ ...previous, whatsappNumber: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Enlace directo de WhatsApp (opcional)</span><input className="input" type="url" placeholder="https://wa.me/…" value={contactDraft.whatsappLink} onChange={(event) => setContactDraft((previous) => ({ ...previous, whatsappLink: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Teléfono de contacto (opcional)</span><input className="input" type="tel" placeholder="Número de contacto" value={contactDraft.phone || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, phone: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Correo de contacto (opcional)</span><input className="input" type="email" placeholder="correo@dominio.com" value={contactDraft.email || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, email: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Enlace de Google Maps</span><input className="input" type="url" placeholder="maps.app.goo.gl/…" value={contactDraft.mapsLink || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, mapsLink: event.target.value }))} /></label>
                     <div className="admin-full">
-                      <input className="input" placeholder="URL de embed del mapa (Google Maps → Compartir → Incorporar → copiar src)" value={contactDraft.mapsEmbedUrl || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, mapsEmbedUrl: event.target.value }))} />
+                       <label className="entity-field"><span>URL de inserción del mapa</span><input className="input" type="url" placeholder="URL del atributo src de Google Maps" value={contactDraft.mapsEmbedUrl || ""} onChange={(event) => setContactDraft((previous) => ({ ...previous, mapsEmbedUrl: event.target.value }))} /></label>
                       <small className="muted" style={{ display: "block", marginTop: 4, fontSize: "0.78rem", lineHeight: 1.4 }}>
                         Abre Google Maps → tu ubicación → Compartir → Incorporar un mapa → copia solo la URL del <code>src="..."</code>
                       </small>
@@ -1625,7 +1683,8 @@ export function AdminPanelModal({
                     <div className="admin-full">
                       <textarea
                         className="textarea"
-                        placeholder="Texto breve debajo de la ubicacion (como llegar)"
+                         aria-label="Texto breve debajo de la ubicación"
+                         placeholder="Texto breve debajo de la ubicación (cómo llegar)"
                         value={contactDraft.locationNote || ""}
                         onChange={(event) => setContactDraft((previous) => ({ ...previous, locationNote: event.target.value }))}
                       />
@@ -1633,7 +1692,8 @@ export function AdminPanelModal({
                     <div className="admin-full">
                       <input
                         className="input"
-                        placeholder="Titulo del bloque de contacto visible en la web"
+                         aria-label="Título del bloque de contacto visible en la web"
+                         placeholder="Título del bloque de contacto visible en la web"
                         value={storeDraft.footerTitle || ""}
                         onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerTitle: event.target.value }))}
                       />
@@ -1641,14 +1701,15 @@ export function AdminPanelModal({
                     <div className="admin-full">
                       <textarea
                         className="textarea"
-                        placeholder="Texto del bloque de contacto visible en la web"
+                         aria-label="Texto del bloque de contacto visible en la web"
+                         placeholder="Texto del bloque de contacto visible en la web"
                         value={storeDraft.footerText || ""}
                         onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerText: event.target.value }))}
                       />
                     </div>
-                    <input className="input" placeholder="Enlace de Instagram" value={contactDraft.instagram} onChange={(event) => setContactDraft((previous) => ({ ...previous, instagram: event.target.value }))} />
-                    <input className="input" placeholder="Enlace de Facebook" value={contactDraft.facebook} onChange={(event) => setContactDraft((previous) => ({ ...previous, facebook: event.target.value }))} />
-                    <input className="input" placeholder="Enlace de TikTok" value={contactDraft.tiktok} onChange={(event) => setContactDraft((previous) => ({ ...previous, tiktok: event.target.value }))} />
+                    <label className="entity-field"><span>Enlace de Instagram</span><input className="input" type="url" placeholder="https://instagram.com/…" value={contactDraft.instagram} onChange={(event) => setContactDraft((previous) => ({ ...previous, instagram: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Enlace de Facebook</span><input className="input" type="url" placeholder="https://facebook.com/…" value={contactDraft.facebook} onChange={(event) => setContactDraft((previous) => ({ ...previous, facebook: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Enlace de TikTok</span><input className="input" type="url" placeholder="https://tiktok.com/@…" value={contactDraft.tiktok} onChange={(event) => setContactDraft((previous) => ({ ...previous, tiktok: event.target.value }))} /></label>
                     <div className="admin-full">
                       <button type="button" className="btn btn-primary" onClick={saveContactConfiguration} disabled={contactSaveBusy || bankQrUploadBusy} aria-busy={contactSaveBusy}>
                         <ShieldCheck size={16} />
@@ -1676,16 +1737,42 @@ export function AdminPanelModal({
                     description="Configura los costos de envío a domicilio, la meta de envío gratis y la identidad visual de la tienda."
                   />
 
-                  <MaintenanceSettingsPanel
-                    settings={storeDraft.maintenanceSettings}
-                    onChange={(maintenanceSettings) => setStoreDraft((previous) => ({ ...previous, maintenanceSettings }))}
-                    enabled={maintenanceEnabled}
-                    busy={maintenanceSaveBusy}
-                    onSave={onSaveMaintenance}
-                  />
+                  <nav className="admin-settings-tabs" role="tablist" aria-label="Secciones de portada y envíos" onKeyDown={handleStoreSettingsTabKeyDown}>
+                    {[
+                      ["operacion", "Operación", "Mantenimiento y envíos"],
+                      ["identidad", "Identidad", "Textos y ofertas"],
+                      ["selector", "Selector", "Fotografía y opciones"],
+                      ["slides", "Slides", "Banners y destinos"],
+                    ].map(([value, label, description]) => (
+                      <button
+                        key={value}
+                        id={`store-settings-tab-${value}`}
+                        type="button"
+                        role="tab"
+                        className={`admin-settings-tab ${storeSettingsSubtab === value ? "is-active" : ""}`}
+                        aria-selected={storeSettingsSubtab === value}
+                        aria-controls={`store-settings-panel-${value}`}
+                        tabIndex={storeSettingsSubtab === value ? 0 : -1}
+                        onClick={() => setStoreSettingsSubtab(value)}
+                      >
+                        <strong>{label}</strong>
+                        <span>{description}</span>
+                      </button>
+                    ))}
+                  </nav>
 
-                  {/* SECCIÓN 1: TARIFAS DE ENVÍO */}
-                  <div className="admin-full" style={{ marginTop: 18 }}>
+                  <div id="store-settings-panel-operacion" className="admin-settings-subpanel" role="tabpanel" aria-labelledby="store-settings-tab-operacion" tabIndex={0} hidden={storeSettingsSubtab !== "operacion"}>
+                    <MaintenanceSettingsPanel
+                      settings={storeDraft.maintenanceSettings}
+                      onChange={(maintenanceSettings) => setStoreDraft((previous) => ({ ...previous, maintenanceSettings }))}
+                      enabled={maintenanceEnabled}
+                      busy={maintenanceSaveBusy}
+                      locked={storeSaveBusy}
+                      onSave={onSaveMaintenance}
+                    />
+
+                    {/* SECCIÓN 1: TARIFAS DE ENVÍO */}
+                    <div className="admin-full" style={{ marginTop: 18 }}>
                     <div className="card" style={{ padding: "18px", background: "rgba(15, 23, 42, 0.02)", border: "1px solid rgba(15, 23, 42, 0.08)", borderRadius: "14px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
                         <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(15, 23, 42, 0.06)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -1792,22 +1879,28 @@ export function AdminPanelModal({
                         </label>
                       </div>
                     </div>
+                    </div>
                   </div>
 
                   {/* SECCIÓN 2: IDENTIDAD Y TEXTOS */}
-                  <div className="admin-full" style={{ marginTop: 22 }}>
-                    <h5 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 700 }}>Identidad y Textos de la Tienda</h5>
+                  <div id="store-settings-panel-identidad" className="admin-settings-subpanel" role="tabpanel" aria-labelledby="store-settings-tab-identidad" tabIndex={0} hidden={storeSettingsSubtab !== "identidad"}>
+                    <div className="admin-full" style={{ marginTop: 22 }}>
+                      <h5 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 700 }}>Identidad y Textos de la Tienda</h5>
+                    </div>
+
+                    <div className="settings-grid">
+                    <label className="entity-field"><span>Etiqueta principal</span><input className="input" maxLength={90} placeholder="Ej. Selección para ti" value={storeDraft.heroBadgeText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroBadgeText: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Texto del botón principal</span><input className="input" maxLength={60} placeholder="Ej. Explorar colección" value={storeDraft.primaryCtaText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, primaryCtaText: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Etiqueta de ofertas</span><input className="input" maxLength={40} placeholder="Ej. Ofertas" value={storeDraft.offerLabel || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerLabel: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Porcentaje de oferta</span><input className="input" type="number" min="0" max="100" step="1" placeholder="Ej. 30" value={storeDraft.offerPercentage ?? ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerPercentage: event.target.value }))} /></label>
+                    <label className="entity-field admin-full"><span>Texto breve de oferta</span><input className="input" maxLength={180} placeholder="Describe la promoción para tus clientes" value={storeDraft.offerText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerText: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Título del bloque de ayuda</span><input className="input" maxLength={100} placeholder="Ej. ¿Necesitas ayuda para elegir?" value={storeDraft.footerTitle || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerTitle: event.target.value }))} /></label>
+                    <label className="entity-field"><span>Texto del bloque de ayuda</span><input className="input" maxLength={240} placeholder="Indica cómo pueden contactarte" value={storeDraft.footerText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerText: event.target.value }))} /></label>
+
+                    </div>
                   </div>
 
-                  <div className="settings-grid">
-                    <input className="input" placeholder="Badge principal del hero" value={storeDraft.heroBadgeText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroBadgeText: event.target.value }))} />
-                    <input className="input" placeholder="Texto CTA principal" value={storeDraft.primaryCtaText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, primaryCtaText: event.target.value }))} />
-                    <input className="input" placeholder="Etiqueta de ofertas (ej: Ofertas)" value={storeDraft.offerLabel || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerLabel: event.target.value }))} />
-                    <input className="input" placeholder="Porcentaje de oferta (ej: 30)" value={storeDraft.offerPercentage ?? ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerPercentage: event.target.value }))} />
-                    <div className="admin-full"><input className="input" placeholder="Texto breve de oferta (opcional)" value={storeDraft.offerText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, offerText: event.target.value }))} /></div>
-                    <input className="input" placeholder="Titulo del footer" value={storeDraft.footerTitle || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerTitle: event.target.value }))} />
-                    <input className="input" placeholder="Texto del footer" value={storeDraft.footerText || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, footerText: event.target.value }))} />
-
+                  <div id="store-settings-panel-selector" className="admin-settings-subpanel" role="tabpanel" aria-labelledby="store-settings-tab-selector" tabIndex={0} hidden={storeSettingsSubtab !== "selector"}>
                     <section className="admin-full admin-finder-editor" aria-labelledby="admin-finder-editor-title">
                       <div className="admin-finder-editor-heading">
                         <div>
@@ -1830,7 +1923,15 @@ export function AdminPanelModal({
                           />
                         </figure>
                         <div className="admin-finder-copy-fields">
-                          <label className="entity-field"><span>URL de la fotografía (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={storeDraft?.outerwearFinder?.image || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">También puedes usar «Cambiar fotografía» para cargar un archivo optimizado.</small></label>
+                          {outerwearFinderImageIsInline ? (
+                            <div className="admin-upload-state" role="status">
+                              <CheckCircle2 size={18} aria-hidden="true" />
+                              <div><strong>Fotografía cargada desde tu dispositivo</strong><small>Guarda los ajustes para publicarla. La dirección técnica permanece oculta.</small></div>
+                            </div>
+                          ) : (
+                            <label className="entity-field"><span>URL de la fotografía (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={outerwearFinderImage} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">También puedes usar «Cambiar fotografía» para cargar un archivo optimizado.</small></label>
+                          )}
+                          {outerwearFinderImageIsInline && <details className="admin-settings-disclosure"><summary>Usar una URL en su lugar</summary><label className="entity-field"><span>URL de la fotografía</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value="" onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">Al escribir una URL, reemplazarás la fotografía cargada.</small></label></details>}
                           <label className="entity-field"><span>Título</span><input className="input" maxLength={100} value={storeDraft?.outerwearFinder?.title || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), title: event.target.value } }))} /></label>
                           <label className="entity-field"><span>Descripción</span><textarea className="textarea" maxLength={240} value={storeDraft?.outerwearFinder?.description || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), description: event.target.value } }))} /></label>
                           <label className="entity-field"><span>Texto alternativo de la imagen</span><input className="input" maxLength={180} value={storeDraft?.outerwearFinder?.imageAlt || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), imageAlt: event.target.value } }))} /></label>
@@ -1853,7 +1954,10 @@ export function AdminPanelModal({
                       </div>
                     </section>
 
-                    {/* SECCIÓN 3: SLIDES DEL HERO */}
+                  </div>
+
+                  {/* SECCIÓN 3: SLIDES DEL HERO */}
+                  <div id="store-settings-panel-slides" className="admin-settings-subpanel" role="tabpanel" aria-labelledby="store-settings-tab-slides" tabIndex={0} hidden={storeSettingsSubtab !== "slides"}>
                     <div className="admin-full">
                       <div className="slides-toolbar" style={{ margin: "14px 0 12px" }}>
                         <h5 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Slides del hero</h5>
@@ -1877,25 +1981,32 @@ export function AdminPanelModal({
                                 <label className="btn btn-outline admin-file-btn"><Upload size={16} />Subir imagen<input type="file" accept="image/*" onChange={(event) => handleStoreSlideImageUpload(slide.id, event)} /></label>
                                 <button type="button" className="btn btn-outline" onClick={() => removeHeroSlide(slide.id)} disabled={(storeDraft.heroSlides || []).length === 1}><Trash2 size={16} />Quitar</button>
                               </div>
-                              <input className="input" placeholder="Título del slide" value={slide.title || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, title: event.target.value } : entry) }))} />
-                              <textarea className="textarea" placeholder="Subtítulo del slide" value={slide.subtitle || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, subtitle: event.target.value } : entry) }))} />
-                              <select className="select" value={slide.linkedProductId || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, linkedProductId: event.target.value } : entry) }))}>
+                              <label className="entity-field"><span>Título del slide</span><input className="input" maxLength={100} placeholder="Título visible" value={slide.title || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, title: event.target.value } : entry) }))} /></label>
+                              <label className="entity-field"><span>Subtítulo del slide</span><textarea className="textarea" maxLength={240} placeholder="Texto de apoyo" value={slide.subtitle || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, subtitle: event.target.value } : entry) }))} /></label>
+                              <label className="entity-field"><span>Producto relacionado</span><select className="select" value={slide.linkedProductId || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, linkedProductId: event.target.value } : entry) }))}>
                                 <option value="">Sin producto relacionado</option>
                                 {products.map((product) => <option key={product.id} value={String(product.id)}>{product.name}</option>)}
-                              </select>
-                              <input className="input" placeholder="URL externa opcional" value={slide.targetUrl || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, targetUrl: event.target.value } : entry) }))} />
-                              <input className="input" placeholder="URL de imagen" value={slide.image || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, image: event.target.value } : entry) }))} />
+                              </select></label>
+                              <label className="entity-field"><span>URL externa (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={slide.targetUrl || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, targetUrl: event.target.value } : entry) }))} /></label>
+                              <label className="entity-field"><span>URL de imagen (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={slide.image || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, image: event.target.value } : entry) }))} /></label>
                             </div>
                           </details>
                         ))}
                       </div>
                     </div>
+                  </div>
 
-                    <div className="admin-full" style={{ marginTop: 12 }}>
-                      <button type="button" className="btn btn-primary" onClick={saveStoreConfiguration} disabled={storeSaveBusy} aria-busy={storeSaveBusy}>
-                        <ShieldCheck size={16} />{storeSaveBusy ? "Guardando…" : "Guardar ajustes, tarifas y portada"}
-                      </button>
-                    </div>
+                  <div className="admin-full admin-settings-save-bar" style={{ marginTop: 12 }}>
+                      <div role="status" aria-live="polite">
+                        <strong>{hasStoreDraftChanges ? "Tienes cambios sin guardar" : "Portada y envíos guardados"}</strong>
+                        <span>{hasStoreDraftChanges ? "Revísalos y publícalos cuando estén listos." : "Los cambios publicados se ven en la tienda."}</span>
+                      </div>
+                      <div className="admin-settings-save-actions">
+                        {hasStoreDraftChanges && <button type="button" className="btn btn-outline" onClick={() => setStoreDraft(storeSettings)} disabled={storeSaveBusy || maintenanceSaveBusy}>Deshacer cambios</button>}
+                        <button type="button" className="btn btn-primary" onClick={saveStoreConfiguration} disabled={storeSaveBusy || maintenanceSaveBusy || !hasStoreDraftChanges} aria-busy={storeSaveBusy}>
+                          <ShieldCheck size={16} />{storeSaveBusy ? "Guardando…" : "Guardar ajustes"}
+                        </button>
+                      </div>
                   </div>
                 </div>
               </div>
@@ -1955,8 +2066,10 @@ export function AdminPanelModal({
                   <div className="admin-order-tools">
                     <label className="admin-order-search">
                       <Search size={18} aria-hidden="true" />
+                      <span className="sr-only">Buscar pedidos</span>
                       <input
                         className="input"
+                        aria-label="Buscar pedidos"
                         placeholder="Buscar código, cliente, teléfono o producto"
                         value={orderSearch}
                         onChange={(event) => setOrderSearch(event.target.value)}
@@ -1981,6 +2094,7 @@ export function AdminPanelModal({
                         <input
                           className="input"
                           list="admin-order-customer-options"
+                          aria-label="Filtrar pedidos por cliente"
                           placeholder="Filtrar por cliente"
                           value={orderCustomerFilter}
                           onChange={(event) => setOrderCustomerFilter(event.target.value)}
@@ -1990,14 +2104,14 @@ export function AdminPanelModal({
                             <option key={label} value={label} />
                           ))}
                         </datalist>
-                        <select className="select" value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)}>
+                        <select className="select" aria-label="Filtrar pedidos por estado" value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)}>
                           {ADMIN_ORDER_STATUS_FILTERS.map((status) => (
                             <option key={status} value={status}>
                               {status === "all" ? "Todos los estados" : status}
                             </option>
                           ))}
                         </select>
-                        <select className="select" value={orderDeliveryFilter} onChange={(event) => setOrderDeliveryFilter(event.target.value)}>
+                        <select className="select" aria-label="Filtrar pedidos por tipo de entrega" value={orderDeliveryFilter} onChange={(event) => setOrderDeliveryFilter(event.target.value)}>
                           {ADMIN_ORDER_DELIVERY_FILTERS.map((deliveryType) => (
                             <option key={deliveryType} value={deliveryType}>
                               {deliveryType === "all"
@@ -2006,14 +2120,14 @@ export function AdminPanelModal({
                             </option>
                           ))}
                         </select>
-                        <select className="select" value={orderDateFilter} onChange={(event) => setOrderDateFilter(event.target.value)}>
+                        <select className="select" aria-label="Filtrar pedidos por fecha" value={orderDateFilter} onChange={(event) => setOrderDateFilter(event.target.value)}>
                           {ADMIN_ORDER_DATE_FILTERS.map((dateFilter) => (
                             <option key={dateFilter} value={dateFilter}>
                               {dateFilter === "all"
                                 ? "Todas las fechas"
                                 : (dateFilter === "today"
                                   ? "Hoy"
-                                  : (dateFilter === "last7" ? "Ultimos 7 dias" : "Ultimos 30 dias"))}
+                                  : (dateFilter === "last7" ? "Últimos 7 días" : "Últimos 30 días"))}
                             </option>
                           ))}
                         </select>
@@ -2064,7 +2178,18 @@ export function AdminPanelModal({
 
                   <div className="admin-order-list">
                     {operationalOrderHistory.length === 0 ? (
-                      <div className="empty-admin-note">No hay pedidos que coincidan con la búsqueda.</div>
+                      <div className="empty-admin-note">
+                        <strong>{filteredOrderHistory.length === 0
+                          ? (hasOrderSearchOrFilters ? "No hay pedidos que coincidan con esos filtros." : "Aún no hay pedidos registrados.")
+                          : `No hay pedidos en “${activeOrderQuickViewLabel}”.`}</strong>
+                        <span>{filteredOrderHistory.length === 0
+                          ? "Prueba a limpiar la búsqueda o los filtros para ampliar el resultado."
+                          : "Puedes cambiar de vista para seguir atendiendo los demás pedidos."}</span>
+                        <div className="admin-actions">
+                          {hasOrderSearchOrFilters && <button type="button" className="btn btn-outline" onClick={clearAdminOrderFilters}>Limpiar filtros</button>}
+                          {orderQuickView !== "all" && filteredOrderHistory.length > 0 && <button type="button" className="btn btn-soft" onClick={() => setOrderQuickView("all")}>Ver todos</button>}
+                        </div>
+                      </div>
                     ) : operationalOrderHistory.map((order) => {
                       const orderSla = getOrderSlaMeta(order);
                       const normalizedOrderStatus = normalizeOrderStatusForOrder(order.status, order.deliveryType);
@@ -2437,7 +2562,7 @@ export function AdminPanelModal({
                       <strong className="admin-kpi-value">{securityTotals.csrfRejected}</strong>
                     </div>
                     <div className="admin-kpi-card">
-                      <p className="admin-kpi-title">Errores 4xx/5xx</p>
+                      <p className="admin-kpi-title">Respuestas con error</p>
                       <strong className="admin-kpi-value">{securityTotals.errors}</strong>
                     </div>
                   </div>
@@ -2445,31 +2570,36 @@ export function AdminPanelModal({
                   <p className="helper-text" style={{ marginTop: 14 }}>
                     Ultima actualizacion: {formatAdminTimestamp(securityMetricsUpdatedAt || securityMetrics?.generatedAt)}
                   </p>
+                  <p className="helper-text">
+                    {securityTotals.errors > 0
+                      ? `${securityTotals.errors} respuestas con error en ${endpointsWithErrors} endpoint${endpointsWithErrors === 1 ? "" : "s"}. Revisa primero los que aparecen arriba.`
+                      : "No se han registrado respuestas con error en este periodo."}
+                  </p>
 
                   <div className="security-endpoint-list" style={{ marginTop: 14 }}>
-                    {metricsEndpoints.length === 0 ? (
-                      <div className="empty-admin-note">Sin actividad registrada an.</div>
-                    ) : metricsEndpoints
-                      .sort((left, right) => {
-                        const leftData = left[1] || {};
-                        const rightData = right[1] || {};
-                        return (Number(rightData.requests) || 0) - (Number(leftData.requests) || 0);
-                      })
-                      .map(([endpointName, endpointStats]) => (
+                    {securityEndpointRows.length === 0 ? (
+                      <div className="empty-admin-note">Sin actividad registrada aún.</div>
+                    ) : securityEndpointRows.map(({ name: endpointName, stats: endpointStats, requests, errors }) => {
+                      const statusCodes = Object.entries(endpointStats?.statusCodes || {})
+                        .filter(([, count]) => Number(count) > 0)
+                        .sort(([left], [right]) => Number(left) - Number(right));
+                      return (
                         <div key={endpointName} className="security-endpoint-card">
                           <div className="security-endpoint-head">
                             <strong>{endpointName}</strong>
-                            <span className="badge badge-light">{Number(endpointStats?.requests) || 0} req</span>
+                            <span className="badge badge-light">{requests} req</span>
                           </div>
                           <div className="security-endpoint-grid">
                             <span className={`badge ${(Number(endpointStats?.rateLimited) || 0) > 0 ? "badge-warning" : "badge-light"}`}>Rate limit: {Number(endpointStats?.rateLimited) || 0}</span>
                             <span className={`badge ${(Number(endpointStats?.csrfRejected) || 0) > 0 ? "badge-danger" : "badge-light"}`}>CSRF: {Number(endpointStats?.csrfRejected) || 0}</span>
                             <span className={`badge ${(Number(endpointStats?.invalidJson) || 0) > 0 ? "badge-warning" : "badge-light"}`}>JSON invalido: {Number(endpointStats?.invalidJson) || 0}</span>
                             <span className={`badge ${(Number(endpointStats?.payloadTooLarge) || 0) > 0 ? "badge-warning" : "badge-light"}`}>Payload grande: {Number(endpointStats?.payloadTooLarge) || 0}</span>
-                            <span className={`badge ${(Number(endpointStats?.errors) || 0) > 0 ? "badge-danger" : "badge-light"}`}>Errores: {Number(endpointStats?.errors) || 0}</span>
+                            <span className={`badge ${errors > 0 ? "badge-danger" : "badge-light"}`}>Errores: {errors}</span>
+                            {statusCodes.map(([statusCode, count]) => <span key={statusCode} className={`badge ${Number(statusCode) >= 500 ? "badge-danger" : (Number(statusCode) >= 400 ? "badge-warning" : "badge-light")}`}>HTTP {statusCode}: {count}</span>)}
                           </div>
                         </div>
-                      ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>

@@ -720,6 +720,23 @@ function isOriginAllowed(req, allowedOrigins) {
   return allowedOrigins.some((allowed) => candidates.some((candidate) => isAllowedOriginMatch(allowed, candidate)));
 }
 
+// Password reset links carry a secret token, so their host must never come from
+// request headers in a deployed store: anyone can forge them. Only local
+// development may fall back to its own loopback origin.
+function resolvePasswordResetBaseUrl(req) {
+  const configured = String(process.env.USER_PASSWORD_RESET_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+
+  const isDeployed = !isDevelopmentEnvironment() || String(process.env.VERCEL || "").trim() === "1";
+  if (isDeployed) {
+    console.warn("[password-reset] USER_PASSWORD_RESET_BASE_URL no esta configurada: no se genera el enlace.");
+    return "";
+  }
+
+  const origin = String(req.headers?.origin || "").trim().replace(/\/+$/, "");
+  return ["localhost", "127.0.0.1", "[::1]"].includes(extractHostnameFromUrl(origin)) ? origin : "";
+}
+
 function base64UrlEncode(value) {
   return Buffer.from(value).toString("base64url");
 }
@@ -819,7 +836,7 @@ function requireCsrf(req, res, context = {}) {
       method: String(req.method || "GET").toUpperCase(),
       ip: getClientIp(req),
     });
-    res.status(403).json({ ok: false, message: "CSRF token invalido" });
+    res.status(403).json({ ok: false, message: "CSRF token inválido" });
     return false;
   }
 
@@ -838,7 +855,7 @@ function requireJsonBody(req, res, options = {}) {
       method,
       contentType,
     });
-    res.status(415).json({ ok: false, message: "Content-Type invalido. Usa application/json." });
+    res.status(415).json({ ok: false, message: "Content-Type inválido. Usa application/json." });
     return null;
   }
 
@@ -861,7 +878,7 @@ function requireJsonBody(req, res, options = {}) {
     method,
     ip: getClientIp(req),
   });
-  res.status(400).json({ ok: false, message: "JSON invalido." });
+  res.status(400).json({ ok: false, message: "JSON inválido." });
   return null;
 }
 
@@ -1010,6 +1027,7 @@ export {
   requireJsonBody,
   resolveVersionedUserSession,
   requireCsrf,
+  resolvePasswordResetBaseUrl,
   sanitizeParagraph,
   setCommonSecurityHeaders,
   signPayload,

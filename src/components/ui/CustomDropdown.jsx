@@ -1,7 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronDown, Check } from "lucide-react";
-import { motion as Motion, AnimatePresence } from "framer-motion";
-import { ANIMATION } from "../../constants/animation";
 
 export function CustomDropdown({
   options = [],
@@ -68,7 +66,7 @@ export function CustomDropdown({
   }, [isOpen, highlightedIndex, onChange, options]);
 
   const selectedOption = options.find((opt) => opt.value === value);
-  const displayLabel = selectedOption ? selectedOption.label : placeholder;
+  const displayLabel = selectedOption ? (selectedOption.triggerLabel || selectedOption.label) : placeholder;
 
   return (
     <div className={`custom-dropdown-container ${className}`} ref={dropdownRef}>
@@ -86,6 +84,7 @@ export function CustomDropdown({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={ariaLabel || placeholder}
+        title={selectedOption?.label || placeholder}
       >
         <div className="custom-dropdown-trigger-content">
           {Icon && <Icon size={15} className="custom-dropdown-icon" />}
@@ -94,13 +93,8 @@ export function CustomDropdown({
         <ChevronDown size={14} className={`custom-dropdown-chevron ${isOpen ? "rotated" : ""}`} />
       </button>
 
-      <AnimatePresence>
-        {isOpen && (
-          <Motion.div
-            initial={{ opacity: 0, y: -4, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.97 }}
-            transition={{ duration: 0.16, ease: ANIMATION.easeOut }}
+      {isOpen && (
+          <div
             style={{ transformOrigin: "top center" }}
             className="custom-dropdown-menu"
             role="listbox"
@@ -127,9 +121,8 @@ export function CustomDropdown({
                 </button>
               );
             })}
-          </Motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
     </div>
   );
 }

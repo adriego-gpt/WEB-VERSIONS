@@ -22,8 +22,8 @@ Este documento define la arquitectura técnica de rutas, metadatos SEO, datos es
 - **Metadatos SEO:**
   - **Title:** `Adriego Store | Moda y ropa exclusiva`
   - **Meta Description:** `Descubre Adriego Store. Tienda web moderna de moda y ropa con atención personalizada.`
-  - **Open Graph:** `og:type=website`, `og:image=/adriego-share.png`, `og:site_name=Adriego Store`.
-  - **Twitter Card:** `twitter:card=summary_large_image`, `twitter:image=/adriego-share.png`.
+  - **Open Graph:** `og:type=website`, `og:image=/adriego-share.jpg`, `og:site_name=Adriego Store`.
+  - **Twitter Card:** `twitter:card=summary_large_image`, `twitter:image=/adriego-share.jpg`.
 - **Datos Estructurados (JSON-LD):**
   ```json
   {

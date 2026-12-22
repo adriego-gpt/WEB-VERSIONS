@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createServerCheckoutOrder, deleteServerOrder, deleteServerOrders, getCatalogState, listServerOrders, getRealtimeSyncStatus } from "../../src/services/serverStateService.js";
+import {
+  adoptCatalogVersion,
+  createServerCheckoutOrder,
+  deleteServerOrder,
+  deleteServerOrders,
+  getCatalogState,
+  listServerOrders,
+  syncCatalogState,
+  getRealtimeSyncStatus,
+} from "../../src/services/serverStateService.js";
 
 test("batch deletion uses one mutation request and invalidates catalog and orders", async () => {
   const originalFetch = globalThis.fetch;
@@ -100,6 +109,37 @@ test("deleting an order invalidates the catalog cache because reserved stock may
     assert.equal((await deleteServerOrder({ orderId: "test-delete" })).ok, true);
     await getCatalogState({ preferCache: true });
     assert.equal(catalogCalls, 2, "the next catalog read cannot reuse the pre-deletion stock snapshot");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a delayed older catalog read cannot lower the version used by the next save", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url === "/api/csrf-token") {
+      return new Response(JSON.stringify({ ok: true, token: "test-csrf" }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    if (String(url).startsWith("/api/catalog-state?action=get")) {
+      return new Response(JSON.stringify({ ok: true, data: { catalogVersion: 17 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, data: { catalogVersion: 91 } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    adoptCatalogVersion(91);
+    await getCatalogState({ force: true, preferCache: false });
+    await syncCatalogState({ products: [] });
+    const save = calls.find((entry) => entry.url === "/api/catalog-state?action=sync");
+    assert.equal(JSON.parse(save.options.body).baseCatalogVersion, 91);
   } finally {
     globalThis.fetch = originalFetch;
   }

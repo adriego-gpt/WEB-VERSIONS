@@ -26,7 +26,7 @@ test("login reports the missing credentials before submitting", () => {
 
   assert.equal(validation.canSubmit, false);
   assert.equal(validation.firstError, "Ingresa tu correo o usuario.");
-  assert.equal(validation.fieldErrors.password, "Ingresa tu contrasena.");
+  assert.equal(validation.fieldErrors.password, "Ingresa tu contraseña.");
 });
 
 test("admin session remains configured when email is the only identifier", async () => {

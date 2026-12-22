@@ -63,3 +63,15 @@ test("sidebar Nuevo producto always starts from a clean editor baseline", () => 
   assert.match(handler, /resetEditor\?\.\(\)/);
   assert.match(source, /onClick=\{\(\) => handleAdminTabClick\(tab\.id\)\}/);
 });
+
+test("summary metrics use accessible actions without nested buttons or redundant monitoring tile", () => {
+  const source = fs.readFileSync("src/components/admin/AdminPanelModal.jsx", "utf8");
+  const start = source.indexOf('adminTab === "resumen"');
+  const end = source.indexOf('adminTab === "usuarios"', start);
+  const summary = source.slice(start, end);
+
+  assert.match(summary, /admin-kpi-grid--summary/);
+  assert.match(summary, /admin-kpi-main-action/);
+  assert.match(summary, /aria-label=\{`Ver los \$\{adminProductCount\} productos del catálogo`\}/);
+  assert.doesNotMatch(summary, /role="button"|tabIndex=\{0\}|Última lectura/);
+});

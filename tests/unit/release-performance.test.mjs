@@ -102,6 +102,19 @@ test("catalog memoization does not retain old action callbacks", () => {
   assert.match(source, /useEffect\(\(\) => \(\) => clearTimeout\(feedbackTimerRef\.current\)/);
 });
 
+test("the storefront defers the animation runtime until a modal actually needs it", () => {
+  const app = readFileSync(new URL("../../src/App.jsx", import.meta.url), "utf8");
+  const coreFiles = [
+    app,
+    readFileSync(new URL("../../src/components/common/StoreNotification.jsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../../src/components/ui/CustomDropdown.jsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../../src/components/catalog/CatalogProductCard.jsx", import.meta.url), "utf8"),
+  ];
+  for (const source of coreFiles) assert.doesNotMatch(source, /framer-motion/);
+  assert.match(app, /const ConfirmModal = lazyWithRetry/);
+  assert.match(app, /usePrefersReducedMotion/);
+});
+
 test("product assurances can wrap inside narrow mobile and tablet columns", () => {
   const css = readFileSync(new URL("../../src/App.css", import.meta.url), "utf8");
   const subtitle = css.match(/\.trust-subtitle\s*\{([^}]+)\}/)?.[1];

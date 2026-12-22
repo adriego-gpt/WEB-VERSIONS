@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useState } from "react";
-import { ChevronDown, PackageOpen, Search, Star } from "lucide-react";
+import { ChevronDown, PackageOpen, PencilLine, Search, Star } from "lucide-react";
 import { getImagesForColor } from "../../domain/products/variants.js";
 import { getProductColorSwatch } from "../../utils/productColor.js";
 
@@ -55,6 +55,9 @@ const InventoryProductMatrix = memo(function InventoryProductMatrix({
   selectedColor,
   selectedSize,
   onSelectVariant,
+  onEditProduct,
+  onSetPrincipalColor,
+  adjustment,
 }) {
   const inventory = useMemo(() => getProductInventory(product), [product]);
   const colorSwatches = useMemo(() => new Map(Object.entries(product.colorSwatches || {})), [product.colorSwatches]);
@@ -63,9 +66,26 @@ const InventoryProductMatrix = memo(function InventoryProductMatrix({
     : inventory.colors[0];
   const previewImage = getImagesForColor(product, principalColor)[0];
   const needsAttention = inventory.outCount > 0 || inventory.lowCount > 0;
-  const [isOpen, setIsOpen] = useState(() => (
-    String(selectedProductId) === String(product.id) || needsAttention
-  ));
+  const [isOpen, setIsOpen] = useState(() => Boolean(selectedProductId) && String(selectedProductId) === String(product.id));
+  const [savingColor, setSavingColor] = useState("");
+  const [colorFeedback, setColorFeedback] = useState(null);
+  const selectedHere = String(selectedProductId) === String(product.id);
+
+  const savePrincipalColor = async (color) => {
+    if (savingColor || color === principalColor) return;
+    setSavingColor(color);
+    setColorFeedback(null);
+    try {
+      const result = await onSetPrincipalColor(product.id, color);
+      setColorFeedback(result?.ok
+        ? { tone: "success", message: `${color} es ahora el color principal.` }
+        : { tone: "error", message: result?.message || "No se pudo guardar el color principal." });
+    } catch {
+      setColorFeedback({ tone: "error", message: "No se pudo guardar el color principal. Inténtalo de nuevo." });
+    } finally {
+      setSavingColor("");
+    }
+  };
 
   return (
     <details
@@ -103,6 +123,12 @@ const InventoryProductMatrix = memo(function InventoryProductMatrix({
         <ChevronDown className="inventory-matrix-chevron" size={18} aria-hidden="true" />
       </summary>
 
+      <div className="inventory-product-tools">
+        <span>Color principal: <strong>{principalColor || "Sin definir"}</strong>. Elige otro color abajo para cambiar la portada del catálogo.</span>
+        <button className="btn btn-outline" type="button" onClick={() => onEditProduct(product)}><PencilLine size={15} />Editar producto</button>
+      </div>
+      {colorFeedback && <div className={`inventory-inline-feedback status-${colorFeedback.tone}`} role="status">{colorFeedback.message}</div>}
+
       {inventory.variants.length && inventory.sizes.length ? (
         <div className="inventory-matrix-table-scroll" tabIndex="0">
           <table className="inventory-matrix-table">
@@ -116,19 +142,21 @@ const InventoryProductMatrix = memo(function InventoryProductMatrix({
             </thead>
             <tbody>
               {inventory.colors.map((color) => (
-                <tr key={color}>
+                <React.Fragment key={color}>
+                <tr>
                   <th scope="row">
                     <span className="inventory-matrix-color-name">
                       <i style={{ backgroundColor: getProductColorSwatch(color, colorSwatches.get(color)) }} aria-hidden="true" />
                       <span>{color}</span>
                       {color === principalColor ? <span className="inventory-principal-label"><Star size={11} fill="currentColor" />Principal</span> : null}
                     </span>
+                    {color !== principalColor && <button className="inventory-set-principal" type="button" disabled={Boolean(savingColor)} onClick={() => savePrincipalColor(color)}>{savingColor === color ? "Guardando…" : "Usar como principal"}</button>}
                   </th>
                   {inventory.sizes.map((size) => {
                     const variant = inventory.byVariant.get(`${color}\u0000${size}`);
                     if (!variant) return <td key={size} className="is-unavailable" aria-label={`${color}, talla ${size}: no configurada`}>—</td>;
                     const tone = stockTone(variant.stock);
-                    const selected = String(selectedProductId) === String(product.id)
+                    const selected = selectedHere
                       && selectedColor === color
                       && selectedSize === size;
                     return (
@@ -148,6 +176,20 @@ const InventoryProductMatrix = memo(function InventoryProductMatrix({
                   })}
                   <td className="inventory-color-total">{inventory.colorTotals.get(color) || 0}</td>
                 </tr>
+                {selectedHere && selectedColor === color && (
+                  <tr className="inventory-edit-row">
+                    <td colSpan={inventory.sizes.length + 2}>
+                      <form className="inventory-inline-form" onSubmit={adjustment.onSubmit}>
+                        <div className="inventory-inline-heading"><strong>{product.name} · {selectedColor} / {selectedSize}</strong><span>Stock actual: {inventory.byVariant.get(`${selectedColor}\u0000${selectedSize}`)?.stock ?? 0} unidades</span></div>
+                        <label><span>Cantidad (+ entrada / − salida)</span><input id="inventory-delta" className="input" type="number" step="1" required placeholder="Ej. 5 o -2" value={adjustment.delta} onChange={(event) => adjustment.onDeltaChange(event.target.value)} /></label>
+                        <label><span>Motivo</span><input className="input" list="inventory-reason-options" required maxLength={120} placeholder="Ej. Reposición" value={adjustment.reason} onChange={(event) => adjustment.onReasonChange(event.target.value)} /></label>
+                        <button className="btn btn-primary" type="submit" disabled={adjustment.busy || !Number.isSafeInteger(Number(adjustment.delta)) || Number(adjustment.delta) === 0 || !adjustment.reason.trim()}>{adjustment.busy ? "Guardando…" : "Guardar movimiento"}</button>
+                        {adjustment.feedback && <div className={`status-message status-${adjustment.feedback.tone}`} role="status" aria-live="polite">{adjustment.feedback.message}</div>}
+                      </form>
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
               ))}
             </tbody>
           </table>
@@ -164,9 +206,12 @@ export function InventoryMatrixPanel({
   selectedProductId = "",
   selectedVariant = [],
   onSelectVariant,
+  onEditProduct,
+  onSetPrincipalColor,
+  adjustment,
 }) {
   const [query, setQuery] = useState("");
-  const [view, setView] = useState("attention");
+  const [view, setView] = useState("all");
   const inventoryByProduct = useMemo(() => new Map(products.map((product) => [product.id, getProductInventory(product)])), [products]);
   const totals = useMemo(() => {
     let units = 0;
@@ -202,7 +247,7 @@ export function InventoryMatrixPanel({
       <div className="inventory-matrix-toolbar">
         <div>
           <h3 id="inventory-matrix-heading">Existencias por color y talla</h3>
-          <p>Abre un producto y pulsa una cantidad para registrar una entrada o salida sin abandonar Inventario.</p>
+          <p>Abre un producto, ajusta el stock en su fila o cambia el color principal junto al color.</p>
         </div>
         <label className="inventory-matrix-search">
           <Search size={17} aria-hidden="true" />
@@ -211,10 +256,12 @@ export function InventoryMatrixPanel({
         </label>
       </div>
 
+      <datalist id="inventory-reason-options"><option value="Conteo físico" /><option value="Reposición" /><option value="Devolución" /><option value="Corrección de inventario" /><option value="Merma o daño" /></datalist>
+
       <div className="inventory-view-switcher" aria-label="Filtrar inventario">
         {[
-          ["attention", "Por revisar", totals.out + totals.low],
           ["all", "Todo", products.length],
+          ["attention", "Por revisar", totals.out + totals.low],
           ["low", "Stock bajo", totals.low],
           ["out", "Agotado", totals.out],
         ].map(([value, label, count]) => (
@@ -233,6 +280,9 @@ export function InventoryMatrixPanel({
             selectedColor={selectedColor}
             selectedSize={selectedSize}
             onSelectVariant={onSelectVariant}
+            onEditProduct={onEditProduct}
+            onSetPrincipalColor={onSetPrincipalColor}
+            adjustment={String(selectedProductId) === String(product.id) ? adjustment : null}
           />
         )) : (
           <div className="inventory-matrix-empty">

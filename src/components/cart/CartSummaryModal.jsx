@@ -608,7 +608,7 @@ export function CartSummaryModal({
                     </span>
                     <span className="free-shipping-text">
                       {freeShippingProgress.isFree ? (
-                        <strong>🎉 ¡Felicidades! Tienes Envío GRATIS en este pedido</strong>
+                        <strong>Tu pedido tiene envío gratis</strong>
                       ) : (
                         <span>Te faltan <strong>{currency(freeShippingProgress.remaining)}</strong> para tener <strong>Envío GRATIS</strong></span>
                       )}
@@ -680,12 +680,12 @@ export function CartSummaryModal({
                               <span className="stock-dot" aria-hidden="true" />
                               <span>Solo {availableStock} disponible{availableStock === 1 ? "" : "s"}</span>
                             </span>
-                          ) : (
+                          ) : stockStatus.tone !== "success" ? (
                             <span className={`stock-badge stock-badge-${stockStatus.tone} stock-badge-compact cart-line-stock-badge`}>
                               <span className="stock-dot" aria-hidden="true" />
                               <span>{stockStatus.label}</span>
                             </span>
-                          )}
+                          ) : null}
                         </button>
 
                         <div className="cart-line-side">
@@ -734,6 +734,11 @@ export function CartSummaryModal({
                               <Plus size={14} />
                             </button>
                           </div>
+                          {!isOutOfStock && item.quantity >= Math.min(10, availableStock) && (
+                            <p className="helper-text cart-line-qty-hint" role="status">
+                              {availableStock < 10 ? `Solo hay ${availableStock} disponibles` : "Máximo 10 por prenda"}
+                            </p>
+                          )}
                           <p className="sheet-product-price cart-line-price">{currency(item.price * item.quantity)}</p>
                         </div>
                       </div>
@@ -762,7 +767,7 @@ export function CartSummaryModal({
                     <div className="coupon-row">
                       <input
                         className="input"
-                        placeholder="Codigo"
+                        placeholder="Código"
                         aria-label="Código de cupón"
                         value={couponDraftCode}
                         onChange={(event) => onCouponDraftChange(event.target.value)}
@@ -897,7 +902,7 @@ export function CartSummaryModal({
                       <div className="checkout-pickup-heading">
                         <span className="checkout-pickup-icon" aria-hidden="true"><MapPin size={17} /></span>
                         <div>
-                          <span className="checkout-pickup-label">Punto de retiro seleccionado</span>
+                          <span className="checkout-pickup-label">Retira tu pedido en</span>
                           <strong className="checkout-pickup-address">{pickupAddress || "El punto de retiro se coordina por WhatsApp al confirmar."}</strong>
                         </div>
                       </div>
@@ -1057,12 +1062,18 @@ export function CartSummaryModal({
                     </>
                   )}
 
-                  <div className={`checkout-availability-notice ${availability.ok && !hasUnavailableItems ? "is-verified" : "is-blocked"}`} role={availability.ok && !hasUnavailableItems ? "status" : "alert"} ref={stockNoticeRef} tabIndex={-1}>
+                  {(!availability.ok || hasUnavailableItems || (isPaymentStep && !reservationValid)) && <div className="checkout-availability-notice is-blocked" role="alert" ref={stockNoticeRef} tabIndex={-1}>
                     <AlertCircle size={16} aria-hidden="true" />
-                    <div><strong>{availability.ok && !hasUnavailableItems ? "Disponibilidad actualizada" : "No realices el pago todavía"}</strong><p>{!availability.ok ? availability.message : hasUnavailableItems ? "Una prenda se agotó o cambió su stock. Ajusta el carrito antes de pagar." : availability.message}</p>{isPaymentStep && (!availability.ok || hasUnavailableItems) && <p>Si ya transferiste, no vuelvas a pagar. Conserva tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">contacta a la tienda</a> : "contacta a la tienda"} para resolverlo.</p>}</div>
+                    <div><strong>No realices el pago todavía</strong><p>{!availability.ok ? availability.message : hasUnavailableItems ? "Una prenda se agotó o cambió su stock. Ajusta el carrito antes de pagar." : "Tu reserva terminó. Revisa la disponibilidad antes de pagar."}</p>{isPaymentStep && <p>Si ya transferiste, no vuelvas a pagar. Conserva tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">contacta a la tienda</a> : "contacta a la tienda"} para resolverlo.</p>}</div>
                     {isPaymentStep && availability.reservationId && <span className="checkout-reservation-time" aria-live="off">{reservationRemaining > 0 ? `Reserva: ${Math.floor(reservationRemaining / 60)}:${String(reservationRemaining % 60).padStart(2, "0")}` : "Reserva vencida. No realices el pago."}</span>}
                     {(!availability.ok || (isPaymentStep && !reservationValid)) && <button type="button" className="link-btn" onClick={() => { void checkAvailability({ reserve: isPaymentStep }); }}>{isPaymentStep ? "Revisar y reservar de nuevo" : "Reintentar"}</button>}
-                  </div>
+                  </div>}
+
+                  {isPaymentStep && reservationValid && !hasUnavailableItems && (
+                    <p className="checkout-reservation-hint" aria-live="off">
+                      Reserva de prendas: {Math.floor(reservationRemaining / 60)}:{String(reservationRemaining % 60).padStart(2, "0")} restantes
+                    </p>
+                  )}
 
                   {isPaymentStep && reservationValid && !hasUnavailableItems && (
                     <>
@@ -1286,6 +1297,10 @@ export function CartSummaryModal({
                       </div>
                     )}
                     </section>
+                    <p className="helper-text checkout-expiry-note">
+                      Guardamos tus prendas 24 horas. Si no confirmamos tu pedido en ese plazo, se cancela automáticamente.
+                      {selectedPaymentMethod === PAYMENT_METHODS.transfer && " Si ya transferiste, conserva tu comprobante y escríbenos."}
+                    </p>
                     </>
                   )}
 

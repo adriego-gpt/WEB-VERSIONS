@@ -14,7 +14,6 @@ export function PickupLocation({ address, locationNote, mapsLink, mapsEmbedUrl, 
         {location.mapsLink && <a href={location.mapsLink} target="_blank" rel="noopener noreferrer" className="btn btn-soft"><ArrowUpRight size={16} aria-hidden="true" />Abrir en Google Maps</a>}
       </div>
       {mapVisible && location.mapsEmbedUrl && <iframe title="Ubicación del punto de retiro" className="pickup-location-map" src={location.mapsEmbedUrl} loading="lazy" referrerPolicy="no-referrer" allowFullScreen />}
-      {location.mapsEmbedUrl && !mapVisible && <small className="pickup-map-privacy">El mapa de Google se carga solo si eliges ver la ubicación.</small>}
     </div>
   );
 }

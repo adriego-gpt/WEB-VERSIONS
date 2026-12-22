@@ -4,6 +4,7 @@ import {
   computePollingDelay,
   normalizeSyncVersions,
   calculateSyncTriggers,
+  shouldApplyCatalogSnapshot,
   shouldRevalidateCatalogCache,
   SYNC_INTERVALS,
 } from '../../src/domain/sync/syncCalculations.js';
@@ -139,5 +140,20 @@ describe('Realtime Sync Domain Calculations (src/domain/sync/syncCalculations.js
     assert.equal(shouldRevalidateCatalogCache({ ok: false, cache: { hit: true } }), false);
     assert.equal(shouldRevalidateCatalogCache(null), false);
     assert.equal(shouldRevalidateCatalogCache(undefined), false);
+  });
+
+  test('9. a stale response with the same catalog version cannot undo a confirmed color save', () => {
+    assert.equal(
+      shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 42, source: 'remote' }),
+      false,
+    );
+    assert.equal(
+      shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 43, source: 'remote' }),
+      true,
+    );
+    assert.equal(
+      shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 42, source: 'confirmed-write' }),
+      true,
+    );
   });
 });

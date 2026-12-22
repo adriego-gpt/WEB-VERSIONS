@@ -792,7 +792,7 @@ export function ProfileModal({
                     <KeyRound size={20} />
                   </div>
                   <div className="grid" style={{ gap: 12, marginTop: 14 }}>
-                    <input className="input" type="password" autoComplete="current-password" placeholder="Contrasena actual" value={passwordDraft?.currentPassword || ""} onChange={(event) => onPasswordFieldChange("currentPassword", event.target.value)} />
+                    <input className="input" type="password" autoComplete="current-password" placeholder="Contraseña actual" value={passwordDraft?.currentPassword || ""} onChange={(event) => onPasswordFieldChange("currentPassword", event.target.value)} />
                     <input className="input" type="password" autoComplete="new-password" placeholder="Nueva contraseña" value={passwordDraft?.newPassword || ""} onChange={(event) => onPasswordFieldChange("newPassword", event.target.value)} />
                     <input className="input" type="password" autoComplete="new-password" placeholder="Confirmar nueva contraseña" value={passwordDraft?.confirmPassword || ""} onChange={(event) => onPasswordFieldChange("confirmPassword", event.target.value)} />
                   </div>

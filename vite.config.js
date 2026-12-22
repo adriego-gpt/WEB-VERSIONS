@@ -74,7 +74,7 @@ function localApiPlugin() {
 
         const routePath = requestUrl.pathname.replace(/^\/api\//, "");
         if (!/^[a-z][a-z0-9-]*$/.test(routePath)) { res.statusCode = 404; res.end(); return; }
-        const filePath = path.join(apiRoot, `${routePath}.js`);
+        const filePath = path.join(apiRoot, `${routePath === "admin-push" ? "admin-session" : routePath}.js`);
 
         try {
           await fs.access(filePath);
@@ -86,6 +86,7 @@ function localApiPlugin() {
         try {
           const rawBody = await readRawBody(req);
           req.query = Object.fromEntries(requestUrl.searchParams.entries());
+          if (routePath === "admin-push") req.query.action = "push";
           req.body = rawBody;
 
           const moduleUrl = `${pathToFileURL(filePath).href}?dev=${Date.now()}`;
@@ -190,9 +191,6 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             if (id.includes("node_modules/react") || id.includes("node_modules/react-dom")) {
               return "react-vendor";
-            }
-            if (id.includes("framer-motion")) {
-              return "motion";
             }
             if (id.includes("lucide-react")) {
               return "icons";

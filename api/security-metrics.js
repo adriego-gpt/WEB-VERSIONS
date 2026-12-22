@@ -8,22 +8,12 @@ import {
   isOriginAllowed,
   monitorApiRequest,
   normalizeLine,
-  parseCookies,
-  requireCsrf,
   resetSecurityMetrics,
   setCommonSecurityHeaders,
-  verifySignedToken,
 } from "./_lib/security.js";
+import { requireAdminCsrf, resolveAdminAuth } from "./_lib/adminAuth.js";
 
-const ADMIN_COOKIE_NAME = "adriego_admin_session";
 const ENDPOINT_NAME = "security-metrics";
-
-function resolveAdminSession(req) {
-  const sessionSecret = String(process.env.ADMIN_SESSION_SECRET || "").trim();
-  if (!sessionSecret) return null;
-  const cookies = parseCookies(req.headers?.cookie || "");
-  return verifySignedToken(cookies[ADMIN_COOKIE_NAME] || cookies.atelier_admin_session || "", sessionSecret);
-}
 
 export default async function handler(req, res) {
   monitorApiRequest(req, res, ENDPOINT_NAME);
@@ -44,8 +34,8 @@ export default async function handler(req, res) {
     return;
   }
 
-  const adminSession = resolveAdminSession(req);
-  if (!adminSession) {
+  const adminAuth = await resolveAdminAuth(req);
+  if (!adminAuth) {
     res.status(401).json({ ok: false, message: "No autorizado" });
     return;
   }
@@ -79,7 +69,7 @@ export default async function handler(req, res) {
       res.status(405).json({ ok: false, message: "Method not allowed" });
       return;
     }
-    if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+    if (!requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
     const rateLimit = await consumeRateLimit("security-metrics-reset-ip", clientIp, 15, 10 * 60 * 1000, {
       endpoint: ENDPOINT_NAME,
       ip: clientIp,

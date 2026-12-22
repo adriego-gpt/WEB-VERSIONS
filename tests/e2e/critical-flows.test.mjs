@@ -386,7 +386,7 @@ test("critical user/admin flows and security monitoring", async () => {
   assert.equal(checkoutResponse.jsonBody?.order?.paymentProof, "", "Card orders should ignore transfer proof data");
   assert.match(String(checkoutResponse.jsonBody?.order?.items?.[0]?.image || ""), /^https:\/\//);
   assert.equal(checkoutResponse.jsonBody?.products?.some((product) => product.isPublic === false), false);
-  const pickupOrderId = String(checkoutResponse.jsonBody?.order?.id || "");
+  let pickupOrderId = String(checkoutResponse.jsonBody?.order?.id || "");
 
   const unavailableTransferResponse = await callApi(checkoutOrderHandler, {
     method: "POST",
@@ -713,9 +713,10 @@ test("critical user/admin flows and security monitoring", async () => {
   assert.equal(reactivateWithoutStockResponse.jsonBody?.ok, false);
   assert.match(
     String(reactivateWithoutStockResponse.jsonBody?.message || ""),
-    /Stock insuficiente/i,
-    "Reactivating a canceled order should fail when stock is unavailable",
+    /transición.*no está permitida/i,
+    "Canceled orders are terminal; a retry must not reserve stock again",
   );
+  assert.equal((await readStore()).products[0].variants[0].stock, 0);
 
   await updateStore((draft) => {
     const nextProducts = Array.isArray(draft.products) ? draft.products : [];
@@ -736,6 +737,26 @@ test("critical user/admin flows and security monitoring", async () => {
     draft.products = nextProducts;
     return draft;
   });
+
+  const terminalRetry = await callApi(ordersHandler, {
+    method: "POST", query: { action: "update" }, cookieJar: adminCookies, csrfToken: adminCsrf,
+    json: { orderId: pickupOrderId, status: "Confirmado" },
+  });
+  assert.equal(terminalRetry.statusCode, 409, "Restocking must not make a canceled order reopenable");
+  assert.equal((await readStore()).products[0].variants[0].stock, 8);
+
+  // A new customer checkout is the supported path after cancellation. Continue
+  // the pickup lifecycle with a distinct order, not an invalid terminal transition.
+  const newPickup = await callApi(checkoutOrderHandler, {
+    method: "POST", cookieJar: userCookies, csrfToken: userCsrf,
+    json: {
+      idempotencyKey: crypto.randomUUID(), couponCode: "", paymentMethod: "card_link",
+      cart: [{ id: "prod-1", color: "Negro", size: "M", quantity: 1 }],
+    },
+  });
+  assert.equal(newPickup.statusCode, 200);
+  assert.notEqual(newPickup.jsonBody.order.id, pickupOrderId);
+  pickupOrderId = String(newPickup.jsonBody.order.id);
 
   const reactivateOrderResponse = await callApi(ordersHandler, {
     method: "POST",

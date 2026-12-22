@@ -153,26 +153,26 @@ function buildCouponMessage(state) {
   if (!state || !state.code) return "";
   const excludedItems = state.excludedItemsCount || 0;
   if (state.ok && excludedItems > 0) {
-    return `Cupon aplicado parcialmente. ${excludedItems} producto(s) estan excluidos del descuento.`;
+    return `Cupón aplicado parcialmente. ${excludedItems} producto(s) están excluidos del descuento.`;
   }
   if (state.ok) {
-    return `Cupon ${state.code} aplicado correctamente.`;
+    return `Cupón ${state.code} aplicado correctamente.`;
   }
-  if (state.reason === "not-found") return "No encontramos ese cupon.";
-  if (state.reason === "inactive") return "Este cupon esta desactivado.";
-  if (state.reason === "not-started") return "Este cupon aun no esta activo.";
-  if (state.reason === "expired") return "Este cupon esta vencido.";
-  if (state.reason === "outside-schedule") return "Este cupon solo aplica en el horario configurado.";
+  if (state.reason === "not-found") return "No encontramos ese cupón.";
+  if (state.reason === "inactive") return "Este cupón está desactivado.";
+  if (state.reason === "not-started") return "Este cupón aún no está activo.";
+  if (state.reason === "expired") return "Este cupón está vencido.";
+  if (state.reason === "outside-schedule") return "Este cupón solo aplica en el horario configurado.";
   if (state.reason === "min-purchase") {
-    return `Necesitas un minimo de compra de ${toCurrency(state.minPurchase || 0)} para usar este cupon.`;
+    return `Necesitas un mínimo de compra de ${toCurrency(state.minPurchase || 0)} para usar este cupón.`;
   }
   if (state.reason === "no-eligible-items") {
-    return "El cupon no aplica a los productos del carrito actual.";
+    return "El cupón no aplica a los productos del carrito actual.";
   }
-  if (state.reason === "user-limit") return "Ya alcanzaste el limite de uso de este cupon para tu cuenta.";
-  if (state.reason === "global-limit") return "Este cupon alcanzo su limite de usos global.";
-  if (state.reason === "requires-user") return "Inicia sesion para usar este cupon.";
-  return "No pudimos aplicar el cupon.";
+  if (state.reason === "user-limit") return "Ya alcanzaste el límite de uso de este cupón para tu cuenta.";
+  if (state.reason === "global-limit") return "Este cupón alcanzó su límite de usos global.";
+  if (state.reason === "requires-user") return "Inicia sesión para usar este cupón.";
+  return "No pudimos aplicar el cupón.";
 }
 
 function evaluateCoupon({ code, coupons, cart, productsById, currentUser }) {
@@ -396,13 +396,13 @@ function couponToDraft(coupon) {
 function parseCouponDraft(draft) {
   const normalizedCode = normalizeCode(draft.code);
   if (!normalizedCode) {
-    return { error: "Ingresa el codigo del cupon." };
+    return { error: "Ingresa el código del cupón." };
   }
 
   const discountType = draft.discountType === "fixed" ? "fixed" : "percentage";
   const discountValue = normalizeNumeric(draft.discountValue, 0);
   if (discountValue <= 0) {
-    return { error: "Define un valor de descuento valido." };
+    return { error: "Define un valor de descuento válido." };
   }
   if (discountType === "percentage" && discountValue > 100) {
     return { error: "El descuento porcentual no puede superar 100%." };
@@ -428,7 +428,7 @@ function parseCouponDraft(draft) {
     return { error: "La fecha de inicio no puede ser posterior a la fecha de expiracion." };
   }
   if ((activeHourStart && !activeHourEnd) || (!activeHourStart && activeHourEnd)) {
-    return { error: "Configura hora de inicio y fin para la ventana horaria del cupon." };
+    return { error: "Configura hora de inicio y fin para la ventana horaria del cupón." };
   }
 
   return {

@@ -8,6 +8,17 @@ import { tryReloadStaleChunk } from "../../src/utils/chunkRecovery.js";
 const product = { id: "test", name: "Chompa Azul", description: "Tejido suave.", sku: "CHO-001", price: 20, basePrice: 25, offerEnabled: true, offerDiscountMode: "percent", offerDiscountValue: 20, colors: ["Azul"], sizes: ["M"], catalogColor: "Azul", imagesByColor: { Azul: ["https://images.example/azul.png"] }, variants: [{ color: "Azul", size: "M", stock: 1 }] };
 const origin = "https://adriego.shop";
 
+test("hero keeps actionable slides interactive and omits redundant decorative messaging", async () => {
+  const [app, css] = await Promise.all([
+    fs.readFile(new URL("../../src/App.jsx", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../src/App.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /const HeroSlideElement = heroSlideHasAction \? "button" : "div"/);
+  assert.match(app, /<HeroSlideElement[\s\S]*type=\{heroSlideHasAction \? "button" : undefined\}/);
+  assert.doesNotMatch(app, /<AnnouncementBar|trust-badges-row|aria-disabled=\{!heroSlideHasAction\}/);
+  assert.doesNotMatch(css, /\.announcement-bar|\.trust-badge-pill/);
+});
+
 test("public price, variants and structured data match active discounts", () => {
   const data = getProductSeo(product, origin);
   assert.equal(data.price, 20);
@@ -103,12 +114,35 @@ test("outerwear finder replaces repeated purchase steps with responsive catalog 
   assert.match(component, /Chompa ligera[\s\S]*query: "chompa"/);
   assert.match(component, /role="radiogroup"[\s\S]*role="radio"[\s\S]*aria-checked=\{isSelected\}/);
   assert.match(component, /loading="lazy"/);
+  assert.match(app, /<OuterwearFinder[\s\S]*ready=\{catalogReady\}/);
+  assert.match(component, /ready && <img/);
+  assert.match(component, /outerwear-finder-720\.webp 720w/);
   assert.match(component, /settings\.image[\s\S]*settings\.title[\s\S]*settings\.primaryCta/);
   assert.match(css, /--finder-accent: #111214;/);
   assert.match(css, /\.outerwear-finder-option \{[\s\S]*?min-height: 72px;/);
   assert.match(css, /@media \(min-width: 900px\)[\s\S]*?\.outerwear-finder-layout \{[\s\S]*?grid-template-columns:/);
   assert.match(css, /@media \(min-width: 900px\)[\s\S]*?\.outerwear-finder-media \{[\s\S]*?aspect-ratio: 4 \/ 3;[\s\S]*?align-self: center;/);
   assert.match(css, /@media \(min-width: 1120px\)[\s\S]*?\.outerwear-finder-options \{[\s\S]*?repeat\(3,/);
+});
+
+test("the first hero frame paints without waiting for an entry animation", async () => {
+  const app = await fs.readFile(new URL("../../src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /<div className="hero-copy-panel">/);
+  assert.match(app, /className="hero-media-panel"/);
+  assert.match(app, /<img[\s\S]*?fetchPriority="high"[\s\S]*?className="hero-img"/);
+  assert.doesNotMatch(app, /framer-motion/);
+});
+
+test("agent discovery paths serve an honest JSON manifest instead of the SPA shell", async () => {
+  const [config, manifest] = await Promise.all([
+    fs.readFile(new URL("../../vercel.json", import.meta.url), "utf8").then(JSON.parse),
+    fs.readFile(new URL("../../public/agent-catalog.json", import.meta.url), "utf8").then(JSON.parse),
+  ]);
+  assert.deepEqual(manifest, { entries: [] });
+  for (const source of ["/.well-known/ard.json", "/.well-known/ai-catalog.json"]) {
+    const route = config.rewrites.find((entry) => entry.source === source);
+    assert.equal(route?.destination, "/agent-catalog.json");
+  }
 });
 
 test("mobile landscape is guarded with a portrait-only recovery screen", async () => {
@@ -130,7 +164,7 @@ test("mobile drawer keeps one clear navigation path without cart or favorites du
     fs.readFile(new URL("../../src/App.css", import.meta.url), "utf8"),
   ]);
   const start = app.indexOf("{showMobileNav && (");
-  const drawer = app.slice(start, app.indexOf("</Motion.nav>", start));
+  const drawer = app.slice(start, app.indexOf("</nav>", start));
   assert.match(drawer, /Explorar/);
   assert.match(drawer, /Ayuda y cuenta/);
   assert.match(drawer, /Colección/);
@@ -153,8 +187,8 @@ test("product detail places one accessible social signature below recommendation
     fs.readFile(new URL("../../src/App.css", import.meta.url), "utf8"),
     fs.readFile(new URL("../../src/components/products/ProductModal.jsx", import.meta.url), "utf8"),
   ]);
-  const footerStart = app.indexOf("<Motion.footer");
-  const footer = app.slice(footerStart, app.indexOf("</Motion.footer>", footerStart));
+  const footerStart = app.indexOf("<footer\n        id=\"contacto\"");
+  const footer = app.slice(footerStart, app.indexOf("</footer>", footerStart));
   assert.match(footer, /className="social-row"/);
   assert.match(footer, /className="social-link"/);
   assert.doesNotMatch(footer, /footer-social-signature|product-modal-social-signature/);

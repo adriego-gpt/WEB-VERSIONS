@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { fetchWithTimeout } from "./network.js";
+import { readStore, updateStore } from "./store.js";
 import { getPublicSiteOrigin } from "../../src/constants/site.js";
 
 export function getAdminPanelUrl() {
@@ -332,14 +333,81 @@ export async function sendN8nWebhook(order = {}) {
   }
 }
 
+export async function sendExpoOrderNotification(order = {}) {
+  const store = await readStore();
+  const devices = Array.isArray(store?.meta?.adminPushDevices) ? store.meta.adminPushDevices : [];
+  const now = Date.now();
+  const activeSessionHashes = new Set(
+    (Array.isArray(store?.meta?.adminMobileSessions) ? store.meta.adminMobileSessions : [])
+      .filter((session) => Number(session?.expiresAt) > now)
+      .map((session) => session.hash),
+  );
+  const activeDevices = devices.filter((device) => activeSessionHashes.has(device.sessionHash));
+  if (!activeDevices.length) return { ok: true, skipped: true, reason: "no-active-registered-devices" };
+
+  const payloads = activeDevices.map((device) => ({
+    to: device.token,
+    title: `Nuevo pedido ${String(order.code || "").slice(0, 40)}`,
+    body: `Tienes un pedido por revisar · $${(Number(order.total) || 0).toFixed(2)}`,
+    sound: "default",
+    priority: "high",
+    channelId: "pedidos",
+    data: {
+      type: "order.created",
+      orderId: String(order.id || "").slice(0, 120),
+      route: order.id ? `/orders/${String(order.id).slice(0, 120)}` : "/(tabs)/orders",
+    },
+  }));
+
+  const invalidHashes = [];
+  let sent = 0;
+  for (let index = 0; index < payloads.length; index += 100) {
+    const batch = payloads.slice(index, index + 100);
+    try {
+      const response = await fetchWithTimeout("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(batch),
+      });
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result?.data)) {
+        console.error("[expo-push-error] Expo Push Service rejected a notification batch.");
+        continue;
+      }
+      result.data.forEach((ticket, ticketIndex) => {
+        if (ticket?.status === "ok") sent += 1;
+        if (ticket?.details?.error === "DeviceNotRegistered") {
+          const device = activeDevices[index + ticketIndex];
+          if (device?.tokenHash) invalidHashes.push(device.tokenHash);
+        }
+      });
+    } catch (error) {
+      console.error("[expo-push-error]", error?.message || error);
+    }
+  }
+
+  if (invalidHashes.length) {
+    const invalid = new Set(invalidHashes);
+    await updateStore((draft) => {
+      const current = Array.isArray(draft.meta.adminPushDevices) ? draft.meta.adminPushDevices : [];
+      draft.meta.adminPushDevices = current.filter((device) => !invalid.has(device.tokenHash));
+      return draft;
+    });
+  }
+
+  return { ok: sent > 0, sent, attempted: activeDevices.length };
+}
+
 export async function dispatchOrderNotifications(order = {}, options = {}) {
   const { lowStockAlerts = [] } = options;
+  const expoPromise = sendExpoOrderNotification(order);
   const telegramPromise = sendTelegramNotification(order);
   const n8nPromise = sendN8nWebhook(order);
   const stockPromise = sendTelegramStockDigest(Array.isArray(lowStockAlerts) ? lowStockAlerts : []);
 
-  const [telegramResult, n8nResult, stockResult] = await Promise.allSettled([telegramPromise, n8nPromise, stockPromise]);
+  const [expoResult, telegramResult, n8nResult, stockResult] = await Promise.allSettled([expoPromise, telegramPromise, n8nPromise, stockPromise]);
   return {
+    expo: expoResult.status === "fulfilled" ? expoResult.value : { ok: false, error: expoResult.reason },
     telegram: telegramResult.status === "fulfilled" ? telegramResult.value : { ok: false, error: telegramResult.reason },
     n8n: n8nResult.status === "fulfilled" ? n8nResult.value : { ok: false, error: n8nResult.reason },
     stock: stockResult.status === "fulfilled" ? stockResult.value : { ok: false, error: stockResult.reason },

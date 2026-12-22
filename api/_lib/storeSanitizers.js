@@ -21,7 +21,7 @@ const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1529139574466-a303027c
 const MAX_PRODUCTS = 250;
 const MAX_HERO_SLIDES = 6;
 const MAX_IMAGES_PER_COLOR = PRODUCT_FORM_LIMITS.maxImagesPerColor;
-const DEFAULT_POST_PURCHASE_TEMPLATE = "Hola {cliente}, tu pedido {codigo} quedo registrado por {total}. Te ayudamos a finalizar pago y envio por aqui.";
+const DEFAULT_POST_PURCHASE_TEMPLATE = "Hola {cliente}, tu pedido {codigo} quedó registrado por {total}. Te ayudamos a finalizar pago y envío por aquí.";
 const DEFAULT_ABANDONED_CART_TEMPLATE = "Hola {cliente}, tienes {items} producto(s) pendientes por {total}. Si quieres, te ayudo a cerrarlo ahora mismo.";
 const DEFAULT_HERO_BADGE_TEXT = "La mejor coleccion premium, a un solo clic";
 
@@ -36,11 +36,14 @@ function sanitizeArray(value, maxItems = 100) {
 }
 
 function sanitizeStringArray(value, maxItems = 12, maxLength = 40) {
-  return [...new Set(
-    sanitizeArray(value, maxItems)
-      .map((entry) => normalizeOptionLabel(entry).slice(0, maxLength))
-      .filter(Boolean),
-  )];
+  // Deduplicate before limiting: variants repeat each color once per size.
+  const unique = new Set();
+  for (const entry of Array.isArray(value) ? value : []) {
+    if (unique.size >= maxItems) break;
+    const label = normalizeOptionLabel(entry).slice(0, maxLength);
+    if (label) unique.add(label);
+  }
+  return [...unique];
 }
 
 function summarizeStockBySize(variants = [], sizes = []) {
@@ -102,11 +105,8 @@ function sanitizeImagesByColor(rawImagesByColor = {}, colors = []) {
     }
   });
 
-  colors.forEach((color) => {
-    if (!safeMap.has(color)) {
-      safeMap.set(color, [FALLBACK_IMAGE]);
-    }
-  });
+  // Never advertise a color with an unrelated stock photo when the product has real ones.
+  if (!safeMap.size) colors.forEach((color) => safeMap.set(color, [FALLBACK_IMAGE]));
 
   if (!safeMap.size) {
     safeMap.set("General", [FALLBACK_IMAGE]);

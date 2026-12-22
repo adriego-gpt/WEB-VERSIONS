@@ -101,9 +101,9 @@ export function renderPublicDocument({ template, products = [], product, legalDo
   const description = legalDocument ? legalDocument.description.slice(0, 160) : data ? data.description.slice(0, 160) : site.description;
   const url = legalDocument ? `${origin}${legalDocument.path}` : data ? data.url : `${origin}/`;
   const image = data?.images[0] || site.imageUrl;
-  const defaultShareImage = new URL("/adriego-share.png", `${origin}/`).href;
+  const defaultShareImage = new URL("/adriego-share.jpg", `${origin}/`).href;
   const defaultShareDimensions = !data && image === defaultShareImage
-    ? '<meta property="og:image:type" content="image/png">\n<meta property="og:image:width" content="1731">\n<meta property="og:image:height" content="909">'
+    ? '<meta property="og:image:type" content="image/jpeg">\n<meta property="og:image:width" content="1731">\n<meta property="og:image:height" content="909">'
     : "";
   const schema = legalDocument ? {
     "@context": "https://schema.org",

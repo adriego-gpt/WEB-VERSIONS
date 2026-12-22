@@ -16,14 +16,14 @@ let latestCatalogVersion = 0;
 function adoptCatalogVersion(version) {
   const normalizedVersion = Number(version);
   if (Number.isInteger(normalizedVersion) && normalizedVersion >= 0) {
-    latestCatalogVersion = normalizedVersion;
+    latestCatalogVersion = Math.max(latestCatalogVersion, normalizedVersion);
   }
 }
 
 function rememberCatalogVersion(response) {
   const version = Number(response?.data?.catalogVersion);
   if (Number.isInteger(version) && version >= 0) {
-    latestCatalogVersion = version;
+    latestCatalogVersion = Math.max(latestCatalogVersion, version);
   }
   return response;
 }
@@ -71,7 +71,12 @@ function syncCatalogState(data, options = {}) {
   const baseCatalogVersion = Number.isInteger(requestedVersion) && requestedVersion >= 0
     ? requestedVersion
     : latestCatalogVersion;
-  return postJson("/api/catalog-state?action=sync", { data, baseCatalogVersion, writeProtocol: 2 }).then((response) => {
+  return postJson("/api/catalog-state?action=sync", {
+    data,
+    baseCatalogVersion,
+    writeProtocol: 2,
+    ...(options.updateMaintenanceSettings === true ? { updateMaintenanceSettings: true } : {}),
+  }).then((response) => {
     if (response?.ok) {
       rememberCatalogVersion(response);
       invalidateCachedRequest([

@@ -128,6 +128,7 @@ test("SEO endpoint tests", async (t) => {
     const res = createMockResponse();
     await seoHandler({ query: { action: "page", path: "/" } }, res);
     assert.equal(res.statusCode, 200);
+    assert.match(res.getHeader("content-security-policy"), /connect-src[^;]*https:\/\/gateway\.umami\.is/);
     assert.match(res.data, /href="\/legal\/privacidad"/);
     assert.match(res.data, /href="\/legal\/terminos"/);
     assert.match(res.data, /href="\/#contacto"/);

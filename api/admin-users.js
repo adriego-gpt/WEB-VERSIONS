@@ -12,15 +12,13 @@ import {
   normalizeEmail,
   normalizeLine,
   normalizePhone,
-  parseCookies,
-  requireCsrf,
   requireJsonBody,
+  resolvePasswordResetBaseUrl,
   sanitizeParagraph,
   setCommonSecurityHeaders,
-  verifySignedToken,
 } from "./_lib/security.js";
+import { requireAdminCsrf, resolveAdminAuth } from "./_lib/adminAuth.js";
 
-const ADMIN_COOKIE_NAME = "adriego_admin_session";
 const ENDPOINT_NAME = "admin-users";
 const USERNAME_MIN_LENGTH = 3;
 const USERNAME_MAX_LENGTH = 40;
@@ -82,13 +80,6 @@ function sortUsersByRecent(users = []) {
   });
 }
 
-function resolveAdminSession(req) {
-  const sessionSecret = String(process.env.ADMIN_SESSION_SECRET || "").trim();
-  if (!sessionSecret) return null;
-  const cookies = parseCookies(req.headers?.cookie || "");
-  return verifySignedToken(cookies[ADMIN_COOKIE_NAME] || cookies.atelier_admin_session || "", sessionSecret);
-}
-
 function createPasswordResetToken() {
   return crypto.randomBytes(RESET_TOKEN_BYTES).toString("base64url");
 }
@@ -101,18 +92,7 @@ function hashPasswordResetToken(token = "", secret = "") {
 }
 
 function buildPasswordResetLink(req, email = "", token = "") {
-  const baseFromEnv = String(process.env.USER_PASSWORD_RESET_BASE_URL || "").trim().replace(/\/+$/, "");
-  const originFromRequest = String(req.headers?.origin || "").trim().replace(/\/+$/, "");
-  let baseUrl = baseFromEnv || originFromRequest;
-
-  if (!baseUrl) {
-    const forwardedProto = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim();
-    const forwardedHost = String(req.headers?.["x-forwarded-host"] || req.headers?.host || "").split(",")[0].trim();
-    const protocol = forwardedProto || (String(process.env.NODE_ENV || "").toLowerCase() === "production" ? "https" : "http");
-    if (forwardedHost) {
-      baseUrl = `${protocol}://${forwardedHost}`;
-    }
-  }
+  const baseUrl = resolvePasswordResetBaseUrl(req);
 
   if (!baseUrl || !token) return "";
   const search = new URLSearchParams({
@@ -486,7 +466,8 @@ export default async function handler(req, res) {
     return;
   }
 
-  const adminSession = resolveAdminSession(req);
+  const adminAuth = await resolveAdminAuth(req);
+  const adminSession = adminAuth?.session;
   if (!adminSession) {
     res.status(401).json({ ok: false, message: "No autorizado" });
     return;
@@ -530,7 +511,7 @@ export default async function handler(req, res) {
     ip: clientIp,
   })) return;
 
-  if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+  if (!requireAdminCsrf(req, res, adminAuth, { endpoint: ENDPOINT_NAME })) return;
 
   const body = requireJsonBody(req, res, { endpoint: ENDPOINT_NAME });
   if (!body) return;
@@ -566,7 +547,7 @@ export default async function handler(req, res) {
       return;
     }
     if (phone && phone.length !== USER_PHONE_LENGTH) {
-      res.status(400).json({ ok: false, message: "Telefono invalido" });
+      res.status(400).json({ ok: false, message: "Teléfono inválido" });
       return;
     }
 
@@ -688,7 +669,7 @@ export default async function handler(req, res) {
       return;
     }
     if (requestedEmail && !isValidEmail(requestedEmail)) {
-      res.status(400).json({ ok: false, message: "El correo no es valido" });
+      res.status(400).json({ ok: false, message: "El correo no es válido" });
       return;
     }
     const targetRateKey = buildRateLimitKey(userId || requestedEmail, "unknown-user");
@@ -751,7 +732,7 @@ export default async function handler(req, res) {
     });
 
     if (!targetUser || !targetUser.id) {
-      res.status(404).json({ ok: false, message: "Usuario no encontrado o sin correo valido" });
+      res.status(404).json({ ok: false, message: "Usuario no encontrado o sin correo válido" });
       return;
     }
 

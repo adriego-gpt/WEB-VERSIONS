@@ -71,10 +71,10 @@ export function ProductDraftPreview({
           )}
           {form.newArrival && <span className="badge badge-light">Nuevo</span>}
           {form.featured && <span className="badge badge-success">Destacado</span>}
-          {form.isPublic === false && <span className="badge badge-warning">Oculto del publico</span>}
+          {form.isPublic === false && <span className="badge badge-warning">Oculto del público</span>}
         </div>
 
-        <p className="muted" style={{ margin: 0, lineHeight: 1.8 }}>{form.description || "La descripcion del producto se reflejara aqui conforme escribes."}</p>
+        <p className="muted" style={{ margin: 0, lineHeight: 1.8 }}>{form.description || "La descripción del producto se reflejará aquí conforme escribes."}</p>
 
         <div>
           <p style={{ fontWeight: 600, marginBottom: 10 }}>Colores</p>
@@ -101,7 +101,7 @@ export function ProductDraftPreview({
           <div className="chip-row">
             {previewSizes.length ? previewSizes.map((entry) => (
               <span key={entry.uid} className="chip">{entry.size || "Talla"} - {Math.max(0, Number(entry.stock) || 0)}</span>
-            )) : <span className="muted">Sin tallas todavia.</span>}
+            )) : <span className="muted">Sin tallas todavía.</span>}
           </div>
         </div>
 

@@ -1,14 +1,13 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Heart, PencilLine, Trash2, X, Check } from "lucide-react";
-import { motion as Motion, AnimatePresence } from "framer-motion";
 import { currency, discountPercent } from "../../utils/currency";
 import { slugify } from "../../utils/sanitizers";
 import { getProductColorSwatch } from "../../utils/productColor";
 import { triggerHaptic } from "../../utils/haptics";
-import { ANIMATION } from "../../constants/animation";
 import { FALLBACK_IMAGE } from "../../constants/product";
 import { getResponsiveImageSources, applyImageFallback } from "../../domain/products/imageSources.js";
 import { getProductBadgeKinds } from "../../domain/products/catalogPresentation";
+import { getCatalogSizeSelection } from "../../domain/products/catalogSizeFilter.js";
 import { useImagePending } from "../../hooks/useImagePending.js";
 import { ImageLoadingIndicator } from "../ui/ImageLoadingIndicator.jsx";
 import {
@@ -32,6 +31,7 @@ function getVisibleOptions(options = [], selectedOption, limit) {
 export function CatalogProductCard({
   product,
   selection,
+  sizeFilter = "",
   onChange,
   onOpenDetail,
   onAddToCart,
@@ -48,7 +48,7 @@ export function CatalogProductCard({
   const [addedFeedback, setAddedFeedback] = useState(false);
   const feedbackTimerRef = useRef(null);
   useEffect(() => () => clearTimeout(feedbackTimerRef.current), []);
-  const resolvedSelection = getSelectionForColor(product, selection);
+  const resolvedSelection = getSelectionForColor(product, getCatalogSizeSelection(product, selection, sizeFilter));
   const selectedColor = resolvedSelection.color;
   const selectedSize = resolvedSelection.size;
   const currentImages = getImagesForColor(product, selectedColor);
@@ -61,13 +61,16 @@ export function CatalogProductCard({
     if (badgeKind === "featured") return <span key="featured" className="badge badge-dark">Destacado</span>;
     return <span key="new" className="badge badge-light">Nuevo</span>;
   });
-  const sizesForSelectedColor = getSizesForColor(product, selectedColor);
+  const sizesForSelectedColor = sizeFilter ? [sizeFilter] : getSizesForColor(product, selectedColor);
   const availableStock = resolvedSelection.availableStock;
   const stockStatus = getStockStatus(availableStock);
   const isLowStock = availableStock > 0 && availableStock <= 2;
-  const visibleColors = getVisibleOptions(product.colors, selectedColor, 3);
+  const selectableColors = sizeFilter
+    ? product.colors.filter((color) => getStockForVariant(product, color, sizeFilter) > 0)
+    : product.colors;
+  const visibleColors = getVisibleOptions(selectableColors, selectedColor, 3);
   const visibleSizes = getVisibleOptions(sizesForSelectedColor, selectedSize, 4);
-  const hiddenColorCount = Math.max(0, product.colors.length - visibleColors.length);
+  const hiddenColorCount = Math.max(0, selectableColors.length - visibleColors.length);
   const hiddenSizeCount = Math.max(0, sizesForSelectedColor.length - visibleSizes.length);
 
   const handleAddToCart = (event) => {
@@ -110,8 +113,7 @@ export function CatalogProductCard({
           aria-label={`Ver detalle de ${product.name}`}
         >
           <ImageLoadingIndicator pending={imagePending} />
-          <AnimatePresence mode="wait">
-            <Motion.img
+          <img
               key={`${product.id}-${selectedColor}-${currentImage}`}
               src={currentImage}
               srcSet={getResponsiveImageSources(currentImage)}
@@ -119,18 +121,13 @@ export function CatalogProductCard({
               alt={product.name}
               loading="lazy"
               decoding="async"
-              initial={{ opacity: 0, scale: 1.02 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.99 }}
-              transition={{ duration: ANIMATION.fast, ease: ANIMATION.easeOut }}
               className="product-img"
               onLoad={markImageReady}
               onError={(event) => {
                 if (event.currentTarget.getAttribute("src") === FALLBACK_IMAGE) markImageReady();
                 else applyImageFallback(event.currentTarget, FALLBACK_IMAGE);
               }}
-            />
-          </AnimatePresence>
+          />
         </a>
         {badges.length > 0 && <div className="product-card-badges product-card-badges-overlay">{badges}</div>}
         <div className="product-card-floating-actions">
@@ -251,7 +248,11 @@ export function CatalogProductCard({
         {isSelectingSize ? (
           <div className="quick-size-picker" onClick={(e) => e.stopPropagation()}>
             <div className="quick-size-header">
-              <span className="quick-size-title">Talla para <strong>{selectedColor}</strong>:</span>
+              <span className="quick-size-title">
+                <span className="quick-size-title-desktop">Talla para <strong>{selectedColor}</strong>:</span>
+                <span className="quick-size-title-mobile">Elige tu talla</span>
+                <span className="quick-size-title-mobile-small">Talla</span>
+              </span>
               <button type="button" className="quick-size-detail-link" onClick={() => onOpenDetail(product, { color: selectedColor, size: selectedSize })}>Ver colores</button>
               <button
                 type="button"

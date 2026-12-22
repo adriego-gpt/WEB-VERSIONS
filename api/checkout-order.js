@@ -4,6 +4,7 @@ import { handleCheckoutReservation } from "./_lib/checkoutReservationHandler.js"
 import { getReservedProducts, reservationCartKey, syncReservationDeadline } from "./_lib/checkoutReservations.js";
 import { ensureGuestSession } from "./_lib/guestSession.js";
 import { bumpRealtimeMeta, updateStore } from "./_lib/store.js";
+import { ORDER_PAYMENT_TTL_MS } from "./_lib/orderExpiry.js";
 import { dispatchOrderNotifications } from "./_lib/notifications.js";
 import { toCustomerOrderResponse } from "./_lib/customerOrders.js";
 import {
@@ -186,7 +187,7 @@ function sanitizeDeliveryPayload(rawDelivery = {}, user = {}, contactSettings = 
   const pickupLocation = resolvePickupLocation({ ...contactSettings, address: hasRealPickupAddress ? configuredPickupAddress : "" });
   const safePayload = {
     deliveryType,
-    deliveryLabel: deliveryType === "delivery" ? "Envio a domicilio" : "Retiro en local",
+    deliveryLabel: deliveryType === "delivery" ? "Envío a domicilio" : "Retiro en local",
     deliveryFullName: baseName,
     deliveryIdNumber: normalizeLine(rawDelivery?.idNumber || "").slice(0, 40),
     deliveryCity: normalizeLine(rawDelivery?.city || "").slice(0, 80),
@@ -359,7 +360,7 @@ export default async function handler(req, res) {
     res.status(400).json({
       ok: false,
       code: "INVALID_IDEMPOTENCY_KEY",
-      message: "idempotencyKey debe ser un UUID valido.",
+      message: "idempotencyKey debe ser un UUID válido.",
     });
     return;
   }
@@ -520,6 +521,7 @@ export default async function handler(req, res) {
       idempotencyKey,
       code,
       createdAt: nowIso,
+      paymentExpiresAt: Date.parse(nowIso) + ORDER_PAYMENT_TTL_MS,
       subtotal,
       discountAmount,
       shippingCost,

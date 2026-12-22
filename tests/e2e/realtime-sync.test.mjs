@@ -608,8 +608,8 @@ test("realtime sync keeps user/admin state consistent across devices", async () 
       status: "Confirmado",
     },
   });
-  assert.equal(reactivateOrderResponse.statusCode, 200);
-  assert.equal(reactivateOrderResponse.jsonBody?.ok, true);
+  assert.equal(reactivateOrderResponse.statusCode, 409, "A cancelled order is terminal and must not reserve stock again");
+  assert.equal(reactivateOrderResponse.jsonBody?.ok, false);
 
   const catalogAfterReactivation = await callApi(catalogStateHandler, {
     method: "GET",
@@ -617,7 +617,7 @@ test("realtime sync keeps user/admin state consistent across devices", async () 
     cookieJar: adminCookies,
   });
   assert.equal(catalogAfterReactivation.statusCode, 200);
-  assert.equal(catalogAfterReactivation.jsonBody?.data?.products?.[0]?.variants?.[0]?.stock, 9);
+  assert.equal(catalogAfterReactivation.jsonBody?.data?.products?.[0]?.variants?.[0]?.stock, 10);
   assert.equal(catalogAfterReactivation.jsonBody?.data?.products?.[0]?.variants?.[1]?.stock, 9);
 
   const adminOrdersAfterMultipleCheckouts = await callApi(ordersHandler, {
@@ -650,10 +650,10 @@ test("realtime sync keeps user/admin state consistent across devices", async () 
               Negro: ["https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=1200&q=80"],
             },
             variants: [
-              { uid: "rt-var-1", color: "Negro", size: "M", stock: 9 },
+              { uid: "rt-var-1", color: "Negro", size: "M", stock: 10 },
               { uid: "rt-var-2", color: "Negro", size: "L", stock: 9 },
             ],
-            stockBySize: { M: 9, L: 9 },
+            stockBySize: { M: 10, L: 9 },
           },
         ],
         coupons: [],

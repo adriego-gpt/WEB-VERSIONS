@@ -62,13 +62,13 @@ export function buildAuthValidation(mode = "login", form = AUTH_FORM_DEFAULTS) {
 
   if (isRegister) {
     if (!name || name.length < 2) fieldErrors.name = "Ingresa tu nombre completo.";
-    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electronico valido.";
-    if (phone && phone.length !== AUTH_FIELD_LIMITS.phone) fieldErrors.phone = "Ingresa 10 digitos de telefono.";
+    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electrónico válido.";
+    if (phone && phone.length !== AUTH_FIELD_LIMITS.phone) fieldErrors.phone = "Ingresa 10 dígitos de teléfono.";
     if (!passwordChecks.isStrong) {
-      fieldErrors.password = `La contrasena debe tener minimo ${PASSWORD_SECURITY.minLength} caracteres, letras y numeros.`;
+      fieldErrors.password = `La contraseña debe tener mínimo ${PASSWORD_SECURITY.minLength} caracteres, letras y números.`;
     }
     if (!confirmPassword) {
-      fieldErrors.confirmPassword = "Confirma tu contrasena.";
+      fieldErrors.confirmPassword = "Confirma tu contraseña.";
     } else if (confirmPassword !== password) { // eslint-disable-line security/detect-possible-timing-attacks
       fieldErrors.confirmPassword = "Las contrasenas no coinciden.";
     }
@@ -76,21 +76,21 @@ export function buildAuthValidation(mode = "login", form = AUTH_FORM_DEFAULTS) {
       fieldErrors.termsAccepted = "Debes aceptar los términos y condiciones y políticas de privacidad.";
     }
   } else if (isForgot) {
-    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electronico valido.";
+    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electrónico válido.";
   } else if (isReset) {
-    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electronico valido.";
-    if (resetToken.length < 20) fieldErrors.resetToken = "El enlace o token no es valido.";
+    if (!isValidEmail(email)) fieldErrors.email = "Ingresa un correo electrónico válido.";
+    if (resetToken.length < 20) fieldErrors.resetToken = "El enlace o token no es válido.";
     if (!passwordChecks.isStrong) {
-      fieldErrors.password = `La nueva contrasena debe tener minimo ${PASSWORD_SECURITY.minLength} caracteres, letras y numeros.`;
+      fieldErrors.password = `La nueva contraseña debe tener mínimo ${PASSWORD_SECURITY.minLength} caracteres, letras y números.`;
     }
     if (!confirmPassword) {
-      fieldErrors.confirmPassword = "Confirma tu nueva contrasena.";
+      fieldErrors.confirmPassword = "Confirma tu nueva contraseña.";
     } else if (confirmPassword !== password) { // eslint-disable-line security/detect-possible-timing-attacks
       fieldErrors.confirmPassword = "Las contrasenas no coinciden.";
     }
   } else {
     if (!identifier) fieldErrors.email = "Ingresa tu correo o usuario.";
-    if (!password) fieldErrors.password = "Ingresa tu contrasena.";
+    if (!password) fieldErrors.password = "Ingresa tu contraseña.";
   }
 
   const firstError = fieldErrors.name

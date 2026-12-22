@@ -1,5 +1,6 @@
 
 import { readRealtimeMeta, readStore } from "./_lib/store.js";
+import { resolveAdminAuth } from "./_lib/adminAuth.js";
 import {
   consumeRateLimit,
   getAllowedOrigins,
@@ -14,7 +15,6 @@ import {
 } from "./_lib/security.js";
 
 const USER_COOKIE_NAME = "adriego_user_session";
-const ADMIN_COOKIE_NAME = "adriego_admin_session";
 const ENDPOINT_NAME = "realtime-sync";
 
 function normalizeVersion(value) {
@@ -28,13 +28,6 @@ function resolveUserSession(req) {
   if (!sessionSecret) return null;
   const cookies = parseCookies(req.headers?.cookie || "");
   return verifySignedToken(cookies[USER_COOKIE_NAME] || cookies.atelier_user_session || "", sessionSecret);
-}
-
-function resolveAdminSession(req) {
-  const sessionSecret = String(process.env.ADMIN_SESSION_SECRET || "").trim();
-  if (!sessionSecret) return null;
-  const cookies = parseCookies(req.headers?.cookie || "");
-  return verifySignedToken(cookies[ADMIN_COOKIE_NAME] || cookies.atelier_admin_session || "", sessionSecret);
 }
 
 export default async function handler(req, res) {
@@ -105,7 +98,7 @@ export default async function handler(req, res) {
     ? store.meta.realtime
     : {};
   const userSession = resolveUserSession(req);
-  const adminSession = resolveAdminSession(req);
+  const adminSession = await resolveAdminAuth(req, store);
   const userRecord = resolveVersionedUserSession(store?.users, userSession);
 
   res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
@@ -122,6 +115,7 @@ export default async function handler(req, res) {
     },
     authenticated: Boolean(userRecord),
     isAdmin: Boolean(adminSession),
+    ...(adminSession ? { capabilities: { posSalePrice: true, inventoryRestock: true } } : {}),
     currentUser: userRecord
       ? {
           id: String(userRecord.id || ""),

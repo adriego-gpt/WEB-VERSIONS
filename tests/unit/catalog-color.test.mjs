@@ -95,3 +95,45 @@ test("legacy catalog colors are inferred by name instead of being overwritten wi
     "Azul marino": "#315b86",
   });
 });
+
+test("the server keeps every color, swatch and principal color when variants repeat colors per size", () => {
+  const colors = ["Rojo", "Negro", "Azul", "Tinto", "Beige", "Verde"];
+  const sizes = ["S", "M", "L", "XL", "2XL", "3XL"];
+  const [saved] = sanitizeProducts([{
+    id: "many-colors", name: "Prenda", price: 10, colors, sizes, catalogColor: "Verde",
+    colorSwatches: { Verde: "#123456" },
+    variants: colors.flatMap((color) => sizes.map((size) => ({ color, size, stock: 1 }))),
+  }]);
+  assert.deepEqual(saved.colors, colors);
+  assert.deepEqual(saved.sizes, sizes);
+  assert.equal(saved.catalogColor, "Verde");
+  assert.equal(saved.colorSwatches.Verde, "#123456");
+});
+
+test("a color without photos never receives an unrelated stock photo when the product has real ones", () => {
+  const variants = ["Rojo", "Mostaza"].map((color) => ({ color, size: "M", stock: 1 }));
+  const base = { id: "missing-photo", name: "Prenda", price: 10, variants };
+  const [saved] = sanitizeProducts([{ ...base, imagesByColor: { Rojo: ["https://ik.imagekit.io/demo/rojo.webp"] } }]);
+  assert.deepEqual(Object.keys(saved.imagesByColor), ["Rojo"]);
+  assert.equal(saved.variants.length, 2);
+  const [withoutPhotos] = sanitizeProducts([base]);
+  assert.deepEqual(Object.keys(withoutPhotos.imagesByColor), ["Rojo", "Mostaza"]);
+});
+
+test("a product keeps up to 20 colors with their photos", () => {
+  const build = (count) => {
+    const colors = Array.from({ length: count }, (_, index) => `Color ${index + 1}`);
+    return {
+      id: "color-limit", name: "Prenda", price: 10, catalogColor: colors.at(-1),
+      variants: colors.flatMap((color) => ["S", "M", "L"].map((size) => ({ color, size, stock: 1 }))),
+      imagesByColor: Object.fromEntries(colors.map((color, index) => [color, [`https://ik.imagekit.io/demo/${index}.webp`]])),
+    };
+  };
+  for (const count of [15, 20]) {
+    const [saved] = sanitizeProducts([build(count)]);
+    assert.equal(saved.colors.length, count);
+    assert.equal(Object.keys(saved.imagesByColor).length, count);
+    assert.equal(saved.catalogColor, `Color ${count}`);
+  }
+  assert.equal(sanitizeProducts([build(21)])[0].colors.length, 20);
+});

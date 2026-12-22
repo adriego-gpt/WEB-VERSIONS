@@ -37,7 +37,8 @@ test("notification interaction pauses only its own timer and cleans it up", asyn
   assert.match(component, /hoveredNotification === notification \|\| focusedNotification === notification/);
   assert.match(component, /window\.clearTimeout\(timer\)/);
   assert.match(component, /aria-live=/);
-  assert.match(component, /reducedMotion \? 0 : 0\.18/);
+  assert.match(component, /className=\{`toast-stack/);
+  assert.doesNotMatch(component, /framer-motion/);
   assert.match(component, /onDismiss\(\); onOpenCart\(\)/);
 });
 

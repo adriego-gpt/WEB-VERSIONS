@@ -19,6 +19,7 @@ import {
   normalizePhone,
   parseCookies,
   requireJsonBody,
+  resolvePasswordResetBaseUrl,
   requireCsrf,
   sanitizeParagraph,
   setCommonSecurityHeaders,
@@ -74,7 +75,7 @@ function sanitizeAddressBookEntry(rawEntry = {}, fallbackId = "") {
   const normalizedPhone = normalizeUserPhone(rawEntry?.phone || "");
   return {
     id: normalizeLine(rawEntry?.id || fallbackId || crypto.randomUUID()).slice(0, 80),
-    label: normalizeLine(rawEntry?.label || "Direccion guardada").slice(0, USER_ADDRESS_LABEL_MAX_LENGTH),
+    label: normalizeLine(rawEntry?.label || "Dirección guardada").slice(0, USER_ADDRESS_LABEL_MAX_LENGTH),
     fullName: normalizeLine(rawEntry?.fullName || rawEntry?.recipientName || "").slice(0, 80),
     idNumber: normalizeLine(rawEntry?.idNumber || "").slice(0, 30),
     address,
@@ -263,18 +264,7 @@ function timingSafeEqualText(left = "", right = "") {
 }
 
 function buildPasswordResetLink(req, email = "", token = "") {
-  const baseFromEnv = String(process.env.USER_PASSWORD_RESET_BASE_URL || "").trim().replace(/\/+$/, "");
-  const originFromRequest = String(req.headers?.origin || "").trim().replace(/\/+$/, "");
-  let baseUrl = baseFromEnv || originFromRequest;
-
-  if (!baseUrl) {
-    const forwardedProto = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim();
-    const forwardedHost = String(req.headers?.["x-forwarded-host"] || req.headers?.host || "").split(",")[0].trim();
-    const protocol = forwardedProto || (String(process.env.NODE_ENV || "").toLowerCase() === "production" ? "https" : "http");
-    if (forwardedHost) {
-      baseUrl = `${protocol}://${forwardedHost}`;
-    }
-  }
+  const baseUrl = resolvePasswordResetBaseUrl(req);
 
   if (!baseUrl || !token) return "";
   const search = new URLSearchParams({
@@ -777,7 +767,7 @@ export default async function handler(req, res) {
     const user = resolveUserForLogin(users, identifier, password);
 
     if (!user || !verifyPassword(password, user)) {
-      res.status(401).json({ ok: false, message: "Correo, usuario o contrasena incorrectos" });
+      res.status(401).json({ ok: false, message: "Correo, usuario o contraseña incorrectos" });
       return;
     }
 
@@ -885,7 +875,7 @@ export default async function handler(req, res) {
     }
 
     if (!hasStrongPassword(newPassword, PASSWORD_MIN_LENGTH) || newPassword !== confirmPassword) {
-      res.status(400).json({ ok: false, message: "La nueva contrasena no cumple los requisitos" });
+      res.status(400).json({ ok: false, message: "La nueva contraseña no cumple los requisitos" });
       return;
     }
 
@@ -904,7 +894,7 @@ export default async function handler(req, res) {
     );
 
     if (!validToken) {
-      res.status(400).json({ ok: false, message: "Token invalido o vencido" });
+      res.status(400).json({ ok: false, message: "Token inválido o vencido" });
       return;
     }
 
@@ -929,7 +919,7 @@ export default async function handler(req, res) {
     });
 
     res.setHeader("Set-Cookie", buildClearSessionCookie(COOKIE_NAME));
-    res.status(200).json({ ok: true, message: "Contrasena actualizada" });
+    res.status(200).json({ ok: true, message: "Contraseña actualizada" });
     return;
   }
 
@@ -1101,7 +1091,7 @@ export default async function handler(req, res) {
       res.status(409).json({
         ok: false,
         code: "USER_STATE_VERSION_CONFLICT",
-        message: "El estado cambio en otro dispositivo. Actualiza e intenta de nuevo.",
+        message: "El estado cambió en otro dispositivo. Actualiza e intenta de nuevo.",
         user: stripUserSensitiveData(updatedUser),
       });
       return;
@@ -1129,7 +1119,7 @@ export default async function handler(req, res) {
       return;
     }
     if (!hasStrongPassword(newPassword, PASSWORD_MIN_LENGTH)) {
-      res.status(400).json({ ok: false, message: "La nueva contrasena no cumple requisitos" });
+      res.status(400).json({ ok: false, message: "La nueva contraseña no cumple requisitos" });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1137,7 +1127,7 @@ export default async function handler(req, res) {
       return;
     }
     if (!verifyPassword(currentPassword, sessionUser)) {
-      res.status(401).json({ ok: false, message: "La contrasena actual no es correcta" });
+      res.status(401).json({ ok: false, message: "La contraseña actual no es correcta" });
       return;
     }
 

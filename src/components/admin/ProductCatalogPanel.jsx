@@ -88,8 +88,10 @@ export function ProductCatalogPanel({
       <div className="admin-catalog-tools">
         <label className="admin-order-search">
           <Search size={18} aria-hidden="true" />
+          <span className="sr-only">Buscar productos</span>
           <input
             className="input"
+            aria-label="Buscar productos"
             placeholder="Buscar por nombre, categoría, tipo o tag"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
@@ -109,7 +111,7 @@ export function ProductCatalogPanel({
       <div className="admin-catalog-viewbar">
         <div className="admin-quick-views" aria-label="Vistas rápidas del catálogo">
           {[
-            ["all", "Todos"], ["draft", "Borradores"], ["published", "Publicados"], ["legacy-photos", "Por migrar"],
+            ["all", "Todos"], ["draft", "Borradores"], ["published", "Publicados"], ["legacy-photos", "Fotos antiguas"],
             ["no-photo", "Sin foto"], ["out", "Agotados"], ["low", "Stock bajo"], ["offer", "Con oferta"], ["featured", "Destacados"],
           ].map(([value, label]) => <button key={value} type="button" className={quickView === value ? "active" : ""} onClick={() => setQuickView(value)}>{label}</button>)}
         </div>
@@ -151,6 +153,13 @@ export function ProductCatalogPanel({
           const tags = Array.isArray(product.filterTags) ? product.filterTags : [];
           const isPublic = product.isPublic !== false;
           const hasLegacyImages = Object.values(product.imagesByColor || {}).flat().some((img) => isLegacyInlineCatalogImage(img));
+          const stockSummary = (product.variants || []).reduce((summary, variant) => {
+            const stock = Math.max(0, Math.floor(Number(variant.stock) || 0));
+            summary.units += stock;
+            if (stock === 0) summary.out += 1;
+            else if (stock <= 3) summary.low += 1;
+            return summary;
+          }, { units: 0, low: 0, out: 0 });
           const price = Number(product.basePrice != null ? product.basePrice : product.price) || 0;
           return (
             <article key={product.id} className={`admin-catalog-item${selectedSet.has(String(product.id)) ? " is-selected" : ""}`}>
@@ -183,6 +192,11 @@ export function ProductCatalogPanel({
                   {product.sku && <span>SKU {product.sku}</span>}
                   <span>{colors.length} color{colors.length === 1 ? "" : "es"}</span>
                   <span>{sizes.length} talla{sizes.length === 1 ? "" : "s"}</span>
+                  <span className={stockSummary.out > 0 ? "is-danger" : (stockSummary.low > 0 ? "is-warning" : "is-success")}>
+                    {stockSummary.units} unidad{stockSummary.units === 1 ? "" : "es"}
+                  </span>
+                  {stockSummary.out > 0 && <span className="admin-status-label is-danger">{stockSummary.out} agotada{stockSummary.out === 1 ? "" : "s"}</span>}
+                  {stockSummary.low > 0 && <span className="admin-status-label is-warning">{stockSummary.low} con stock bajo</span>}
                   {tags.length > 0 && <span>{tags.length} tag{tags.length === 1 ? "" : "s"}</span>}
                   <span className={isPublic ? "is-success" : "is-muted"}>{isPublic ? "Público" : "Oculto"}</span>
                   {hasLegacyImages && <span className="admin-status-label is-warning">Fotos por migrar</span>}

@@ -10,21 +10,31 @@ import {
   monitorApiRequest,
   normalizeEmail,
   normalizeLine,
-  parseCookies,
   requireJsonBody,
   requireCsrf,
   setCommonSecurityHeaders,
   signPayload,
   verifyPassword,
-  verifySignedToken,
 } from "./_lib/security.js";
+import {
+  issueMobileAdminSession,
+  requireAdminCsrf,
+  resolveAdminAuth,
+  revokeMobileAdminSession,
+  rotateMobileAdminSession,
+} from "./_lib/adminAuth.js";
+import adminPushHandler from "./_lib/adminPush.js";
 
 const COOKIE_NAME = "adriego_admin_session";
 const LOCK_STATE = new Map();
 const SESSION_HOURS = Math.max(1, Number(process.env.ADMIN_SESSION_HOURS) || 6);
+// Remembered phones may keep an independent, bounded Bearer session. Browser
+// cookies remain short-lived to reduce risk on shared computers.
+const MOBILE_SESSION_HOURS = Math.min(24 * 30, Math.max(1, Number(process.env.ADMIN_MOBILE_SESSION_HOURS) || 24 * 30));
 const MAX_ATTEMPTS = Math.max(3, Number(process.env.ADMIN_MAX_ATTEMPTS) || 5);
 const LOCK_MINUTES = Math.max(1, Number(process.env.ADMIN_LOCK_MINUTES) || 15);
 const SESSION_TTL_MS = SESSION_HOURS * 60 * 60 * 1000;
+const MOBILE_SESSION_TTL_MS = MOBILE_SESSION_HOURS * 60 * 60 * 1000;
 const LOCK_TTL_MS = LOCK_MINUTES * 60 * 1000;
 const LOCK_RETENTION_MS = Math.max(LOCK_TTL_MS * 2, 30 * 60 * 1000);
 const ENDPOINT_NAME = "admin-session";
@@ -100,9 +110,16 @@ function sendUnauthorized(res) {
 }
 
 export default async function handler(req, res) {
+  // Share one deployed function; the public /api/admin-push alias remains
+  // unchanged. Its handler independently requires an authenticated Bearer.
+  if (normalizeLine(req.query?.action).toLowerCase() === "push") {
+    return adminPushHandler(req, res);
+  }
   monitorApiRequest(req, res, ENDPOINT_NAME);
   setCommonSecurityHeaders(res);
-  ensureCsrfCookie(req, res);
+  res.setHeader("Cache-Control", "private, no-store");
+  const mobileLogin = req.headers?.["x-client-type"] === "adriego-admin-android";
+  if (!mobileLogin && !req.headers?.authorization) ensureCsrfCookie(req, res);
 
   if (req.method === "OPTIONS") {
     res.status(204).end();
@@ -123,8 +140,8 @@ export default async function handler(req, res) {
 
   const action = normalizeLine(req.query?.action || "status").toLowerCase();
   const ip = getClientIp(req);
-  const cookies = parseCookies(req.headers?.cookie || "");
-  const sessionPayload = verifySignedToken(cookies[COOKIE_NAME] || cookies.atelier_admin_session || "", sessionSecret);
+  const auth = await resolveAdminAuth(req);
+  const sessionPayload = auth?.session || null;
 
   if (action === "status") {
     const rateLimit = await consumeRateLimit("admin-status-ip", ip, 100, 10 * 60 * 1000, {
@@ -158,7 +175,7 @@ export default async function handler(req, res) {
       res.status(405).json({ ok: false, message: "Method not allowed" });
       return;
     }
-    if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+    if (!requireAdminCsrf(req, res, auth, { endpoint: ENDPOINT_NAME })) return;
 
     const rateLimit = await consumeRateLimit("admin-logout-ip", ip, 30, 10 * 60 * 1000, {
       endpoint: ENDPOINT_NAME,
@@ -170,7 +187,11 @@ export default async function handler(req, res) {
       return;
     }
 
-    res.setHeader("Set-Cookie", buildClearSessionCookie(COOKIE_NAME));
+    if (auth?.transport === "bearer") {
+      await revokeMobileAdminSession(auth);
+    } else {
+      res.setHeader("Set-Cookie", buildClearSessionCookie(COOKIE_NAME));
+    }
     res.status(200).json({ ok: true, isAdmin: false });
     return;
   }
@@ -180,7 +201,7 @@ export default async function handler(req, res) {
       res.status(405).json({ ok: false, message: "Method not allowed" });
       return;
     }
-    if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+    if (!requireAdminCsrf(req, res, auth, { endpoint: ENDPOINT_NAME })) return;
     if (!sessionPayload) {
       sendUnauthorized(res);
       return;
@@ -196,16 +217,22 @@ export default async function handler(req, res) {
       return;
     }
 
-    const refreshed = buildSession(sessionPayload.sub, sessionSecret);
-    res.setHeader("Set-Cookie", buildSessionCookie(COOKIE_NAME, refreshed.token, SESSION_TTL_MS / 1000));
+    const refreshed = auth?.transport === "bearer"
+      ? await rotateMobileAdminSession(auth, MOBILE_SESSION_TTL_MS)
+      : buildSession(sessionPayload.sub, sessionSecret);
+    if (!refreshed) return sendUnauthorized(res);
+    if (auth?.transport !== "bearer") {
+      res.setHeader("Set-Cookie", buildSessionCookie(COOKIE_NAME, refreshed.token, SESSION_TTL_MS / 1000));
+    }
     res.status(200).json({
       ok: true,
       isAdmin: true,
       session: {
-        username: refreshed.payload.sub,
-        expiresAt: refreshed.payload.exp,
-        issuedAt: refreshed.payload.iat,
+        username: (refreshed.payload || refreshed.session).sub,
+        expiresAt: (refreshed.payload || refreshed.session).exp,
+        issuedAt: (refreshed.payload || refreshed.session).iat,
       },
+      ...(auth?.transport === "bearer" ? { mobileToken: refreshed.token, tokenType: "Bearer" } : {}),
     });
     return;
   }
@@ -220,7 +247,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (!requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
+  if (!mobileLogin && !requireCsrf(req, res, { endpoint: ENDPOINT_NAME })) return;
 
   const lockState = getLockState(ip);
   if (lockState.lockUntil > Date.now()) {
@@ -281,6 +308,21 @@ export default async function handler(req, res) {
   }
 
   clearFailures(ip);
+  if (mobileLogin) {
+    const mobile = await issueMobileAdminSession(username || email, MOBILE_SESSION_TTL_MS);
+    res.status(200).json({
+      ok: true,
+      isAdmin: true,
+      mobileToken: mobile.token,
+      tokenType: "Bearer",
+      session: {
+        username: mobile.session.sub,
+        expiresAt: mobile.session.exp,
+        issuedAt: mobile.session.iat,
+      },
+    });
+    return;
+  }
   const session = buildSession(username || email, sessionSecret);
   res.setHeader("Set-Cookie", buildSessionCookie(COOKIE_NAME, session.token, SESSION_TTL_MS / 1000));
   res.status(200).json({

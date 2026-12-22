@@ -11,7 +11,7 @@ import {
 } from "./_lib/seoDocument.js";
 import { consumeRateLimit, getClientIp, monitorApiRequest, normalizeLine, setCommonSecurityHeaders } from "./_lib/security.js";
 
-const PUBLIC_HTML_CSP = "default-src 'self'; script-src 'self' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://upload.imagekit.io https://cloud.umami.is; frame-src 'self' https://www.google.com https://maps.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'";
+const PUBLIC_HTML_CSP = "default-src 'self'; script-src 'self' https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://upload.imagekit.io https://cloud.umami.is https://gateway.umami.is; frame-src 'self' https://www.google.com https://maps.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'";
 
 function normalizeLastModified(value) {
   const timestamp = Date.parse(String(value || ""));

@@ -1,13 +1,13 @@
 import React from "react";
 import { normalizeMaintenanceSettings } from "../../domain/store/maintenance.js";
 
-export function MaintenanceSettingsPanel({ settings, onChange, enabled, busy, onSave }) {
+export function MaintenanceSettingsPanel({ settings, onChange, enabled, busy, locked = false, onSave }) {
   const draft = normalizeMaintenanceSettings(settings);
   const update = (key, value) => onChange({ ...settings, [key]: value });
   return (
     <section className="admin-maintenance-settings" aria-labelledby="maintenance-settings-title">
       <div className="admin-maintenance-heading"><div><h3 id="maintenance-settings-title">Modo mantenimiento</h3><p>Publica un aviso mientras realizas ajustes. Podrás seguir administrando la tienda y los clientes podrán consultar sus pedidos.</p></div><span className={`maintenance-state${enabled ? " is-active" : ""}`}>{enabled ? "Mantenimiento activo" : "Tienda abierta"}</span></div>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || locked}>
         <label className="admin-live-toggle"><input type="checkbox" className="checkbox" checked={draft.enabled} onChange={(event) => update("enabled", event.target.checked)} /><span>Activar mantenimiento para los clientes</span></label>
         <div className="settings-grid">
           <label className="entity-field"><span>Título del aviso</span><input className="input" value={settings?.title ?? draft.title} maxLength={100} onChange={(event) => update("title", event.target.value)} /></label>
