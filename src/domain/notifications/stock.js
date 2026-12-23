@@ -14,12 +14,16 @@ export function getStockNotificationPresentation(result = {}) {
     };
   }
 
-  if (code === "OFFLINE" || /no pudimos verificar|sin conexión/i.test(message)) {
+  if (code === "OFFLINE" || /no pudimos (?:verificar|proteger)|sin conexión/i.test(message)) {
     return {
       title: "No pudimos verificar el stock",
       message: "Revisa tu conexión antes de realizar el pago.",
       key: code,
     };
+  }
+
+  if (code === "HOLD_LIMIT") {
+    return { title: "No podemos reservar más prendas", message, key: `${code}:${message}` };
   }
 
   const stockLine = message

@@ -1,6 +1,7 @@
 import { readStore, updateStore, bumpRealtimeMeta } from "./store.js";
 import { ensureGuestSession, readGuestSession } from "./guestSession.js";
 import { reserveCart, getReservedProducts, reservationCartKey, trimReservationToCart } from "./checkoutReservations.js";
+import { getHoldSource } from "./holdLimits.js";
 import { checkCartAvailability } from "../../src/domain/orders/cartAvailability.js";
 import { consumeRateLimit, getClientIp, parseCookies, verifySignedToken, resolveVersionedUserSession } from "./security.js";
 
@@ -16,7 +17,7 @@ export async function handleCheckoutReservation(req, res, body) {
   if (!Array.isArray(cart) || (!cart.length && !adjusting) || cart.length > 25 || cart.some(item => !item || typeof item.id !== "string" || typeof item.color !== "string" || typeof item.size !== "string" || (adjusting && (!Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1 || Number(item.quantity) > 10)))) { res.status(400).json({ ok: false, message: "El carrito no es válido." }); return; }
   if (action === "reserve") {
     const limit = await consumeRateLimit("checkout-reservation-ip", getClientIp(req), 8, 5 * 60 * 1000, { endpoint: "checkout-reservation" });
-    if (!limit.ok) { res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000))); res.status(429).json({ ok: false, message: "Espera unos minutos antes de reservar de nuevo." }); return; }
+    if (!limit.ok) { res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000))); res.status(429).json({ ok: false, code: "HOLD_LIMIT", message: "Espera unos minutos antes de reservar de nuevo. No realices el pago todavía." }); return; }
   } else {
     const limit = await consumeRateLimit("checkout-reservation-status-ip", getClientIp(req), 240, 10 * 60 * 1000, { endpoint: "checkout-reservation" });
     if (!limit.ok) { res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000))); res.status(429).json({ ok: false, message: "No podemos comprobar la reserva ahora. No realices el pago todavía." }); return; }
@@ -32,7 +33,7 @@ export async function handleCheckoutReservation(req, res, body) {
       result = { ok: true, adjusted: true, remainingReservationId: (draft.checkoutReservations || []).find(r => r.owner === owner && r.id === body.reservationId)?.id || "", message: "Carrito actualizado." };
     } else if (action === "reserve") {
       const before = JSON.stringify(draft.checkoutReservations);
-      result = reserveCart(draft, owner, cart);
+      result = reserveCart(draft, owner, cart, { source: getHoldSource(req) });
       if (JSON.stringify(draft.checkoutReservations) !== before) bumpRealtimeMeta(draft, ["catalog"]);
     } else {
       const reservation = (draft.checkoutReservations || []).find(r => r.owner === owner && r.id === body.reservationId && r.expiresAt > Date.now());

@@ -3,6 +3,7 @@ export function toCustomerOrder(order) {
   if (!order || typeof order !== "object") return order;
   const receipt = { ...order };
   delete receipt.internalNote;
+  delete receipt.holdSource;
   return receipt;
 }
 

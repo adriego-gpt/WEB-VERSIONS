@@ -269,7 +269,7 @@ export function CartSummaryModal({
   const pickupAddress = sanitizeLine(contactSettings?.address || "");
   const pickupNote = sanitizeParagraph(contactSettings?.locationNote || "");
   const pickupMapsLink = sanitizeLine(contactSettings?.mapsLink || "");
-  const assistanceUrl = buildWhatsAppLink(contactSettings?.whatsappNumber || contactSettings?.phone);
+  const assistanceUrl = contactSettings?.whatsappLink || buildWhatsAppLink(contactSettings?.phone);
   const normalizedCouponCode = sanitizeLine(couponState?.code || couponDraftCode || "");
 
   const shippingSettings = useMemo(
@@ -1064,7 +1064,7 @@ export function CartSummaryModal({
 
                   {(!availability.ok || hasUnavailableItems || (isPaymentStep && !reservationValid)) && <div className="checkout-availability-notice is-blocked" role="alert" ref={stockNoticeRef} tabIndex={-1}>
                     <AlertCircle size={16} aria-hidden="true" />
-                    <div><strong>No realices el pago todavía</strong><p>{!availability.ok ? availability.message : hasUnavailableItems ? "Una prenda se agotó o cambió su stock. Ajusta el carrito antes de pagar." : "Tu reserva terminó. Revisa la disponibilidad antes de pagar."}</p>{isPaymentStep && <p>Si ya transferiste, no vuelvas a pagar. Conserva tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">contacta a la tienda</a> : "contacta a la tienda"} para resolverlo.</p>}</div>
+                    <div><strong>No realices el pago todavía</strong><p>{!availability.ok ? availability.message : hasUnavailableItems ? "Una prenda se agotó o cambió su stock. Ajusta el carrito antes de pagar." : "Tu reserva terminó. Revisa la disponibilidad antes de pagar."}</p>{!isPaymentStep && availability.code === "HOLD_LIMIT" && assistanceUrl && <p><a className="link-btn" href={assistanceUrl} target="_blank" rel="noopener noreferrer">Escribir a la tienda por WhatsApp</a></p>}{isPaymentStep && <p>Si ya transferiste, no vuelvas a pagar. Conserva tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">contacta a la tienda</a> : "contacta a la tienda"} para resolverlo.</p>}</div>
                     {isPaymentStep && availability.reservationId && <span className="checkout-reservation-time" aria-live="off">{reservationRemaining > 0 ? `Reserva: ${Math.floor(reservationRemaining / 60)}:${String(reservationRemaining % 60).padStart(2, "0")}` : "Reserva vencida. No realices el pago."}</span>}
                     {(!availability.ok || (isPaymentStep && !reservationValid)) && <button type="button" className="link-btn" onClick={() => { void checkAvailability({ reserve: isPaymentStep }); }}>{isPaymentStep ? "Revisar y reservar de nuevo" : "Reintentar"}</button>}
                   </div>}

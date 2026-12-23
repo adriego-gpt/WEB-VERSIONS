@@ -36,7 +36,8 @@ export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAva
       }
       if (typeof navigator !== "undefined" && navigator.onLine === false) result = { ok: false, message: "Sin conexión: no realices el pago hasta verificar el stock." };
       if (generation.current !== requestGeneration || latest.current.signature !== snapshot.signature || latest.current.checker !== snapshot.checker || !latest.current.open) return { ok: false, message: "La comprobación cambió. Revisa el carrito y vuelve a continuar." };
-      setStatus(previous => previous.ok === result.ok && previous.message === result.message && previous.signature === snapshot.signature && previous.checker === snapshot.checker && JSON.stringify(previous.stock) === JSON.stringify(result.stock) && previous.expiresAt === result.expiresAt && previous.reservationId === result.reservationId
+      // Stock polling cannot lift a purchase limit, so it must not hide the notice.
+      setStatus(previous => (background && result.ok && previous.code === "HOLD_LIMIT" && previous.signature === snapshot.signature) || previous.ok === result.ok && previous.message === result.message && previous.signature === snapshot.signature && previous.checker === snapshot.checker && JSON.stringify(previous.stock) === JSON.stringify(result.stock) && previous.expiresAt === result.expiresAt && previous.reservationId === result.reservationId
         ? previous : { ...result, signature: snapshot.signature, checker: snapshot.checker });
       warn(result, snapshot.signature);
       return result;

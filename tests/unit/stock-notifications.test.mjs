@@ -42,3 +42,9 @@ test("cart owns the only persistent stock message and product detail can choose 
   assert.match(modal, /quantity: requestedQuantity/);
   assert.match(app, /const requestedQuantity = Math\.min\(10, Math\.max\(1, Math\.floor\(Number\(selectionOverride\?\.quantity\) \|\| 1\)\)\)/);
 });
+
+test("purchase limits are not announced as sold-out sizes", () => {
+  const notice = getStockNotificationPresentation({ code: "HOLD_LIMIT", message: "Ya tienes pedidos esperando confirmación de pago." });
+  assert.equal(notice.title, "No podemos reservar más prendas");
+  assert.match(notice.message, /esperando confirmación/);
+});

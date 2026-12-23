@@ -6,7 +6,7 @@ export const ORDER_PAYMENT_TTL_MS = 24 * 60 * 60 * 1000;
 
 const normalizeVariant = (value) => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
 
-function isAwaitingPayment(order) {
+export function isAwaitingPayment(order) {
   return Number(order?.paymentExpiresAt) > 0
     && (order.status || "Pendiente") === "Pendiente"
     && order.stockReservation?.state !== "released";

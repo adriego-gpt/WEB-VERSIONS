@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import { handleCheckoutReservation } from "./_lib/checkoutReservationHandler.js";
 import { getReservedProducts, reservationCartKey, syncReservationDeadline } from "./_lib/checkoutReservations.js";
+import { checkHoldLimits, getHoldSource } from "./_lib/holdLimits.js";
 import { ensureGuestSession } from "./_lib/guestSession.js";
 import { bumpRealtimeMeta, updateStore } from "./_lib/store.js";
 import { ORDER_PAYMENT_TTL_MS } from "./_lib/orderExpiry.js";
@@ -431,6 +432,14 @@ export default async function handler(req, res) {
       return draft;
     }
 
+    // A reservation already passed these limits before payment; never reject it now.
+    const holdSource = reservation ? reservation.holdSource || "" : getHoldSource(req);
+    const limited = reservation ? null : checkHoldLimits(draft, { owner: String(user.id), source: holdSource, items: cartState.cart });
+    if (limited) {
+      responsePayload = limited;
+      return draft;
+    }
+
     const deliveryState = sanitizeDeliveryPayload(body?.delivery || {}, user, draft.contactSettings || {});
     if (!deliveryState.ok) {
       responsePayload = { ok: false, status: 400, message: deliveryState.message };
@@ -522,6 +531,7 @@ export default async function handler(req, res) {
       code,
       createdAt: nowIso,
       paymentExpiresAt: Date.parse(nowIso) + ORDER_PAYMENT_TTL_MS,
+      ...(holdSource ? { holdSource } : {}),
       subtotal,
       discountAmount,
       shippingCost,
