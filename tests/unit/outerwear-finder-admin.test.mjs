@@ -26,3 +26,20 @@ test("hero and finder uploads retain validated inline images through normalizati
   assert.match(app, /image: normalizeStoreImageSource\(slide\.image/);
   assert.match(app, /image: normalizeStoreImageSource\(source\.image/);
 });
+
+test("saving moves the finder photo out of the settings without blocking the other changes", async () => {
+  const [app, admin, component] = await Promise.all([
+    fs.readFile(new URL("../../src/App.jsx", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../src/components/admin/AdminPanelModal.jsx", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../src/components/catalog/OuterwearFinder.jsx", import.meta.url), "utf8"),
+  ]);
+  const save = app.slice(app.indexOf("const saveStoreConfiguration = async"), app.indexOf("const saveMaintenanceConfiguration = async"));
+  const upload = save.indexOf("await uploadPreparedCatalogImage(dataUrlToBlob(finderImage))");
+
+  assert.ok(upload > save.indexOf("isLegacyInlineCatalogImage(finderImage)"));
+  assert.ok(upload < save.indexOf("await syncCatalogSnapshot("), "the photo is uploaded before the settings are sent");
+  assert.match(save, /catch \{[^}]*finderImagePending = true;/, "a failed upload keeps the photo and lets the settings go on");
+  assert.match(admin, /!hasStoreDraftChanges && !outerwearFinderImageIsInline/, "an old photo can be moved without other edits");
+  assert.match(component, /getResponsiveImageSources\(image, \[480, 640, 960\]\)/);
+  assert.match(component, /onError=\{\(event\) => applyImageFallback/);
+});

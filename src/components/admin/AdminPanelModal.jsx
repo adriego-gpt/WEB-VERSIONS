@@ -751,6 +751,7 @@ export function AdminPanelModal({
   const hasUnsavedSettings = hasStoreDraftChanges || hasContactDraftChanges;
   const outerwearFinderImage = String(storeDraft?.outerwearFinder?.image || "");
   const outerwearFinderImageIsInline = outerwearFinderImage.startsWith("data:image/");
+  const outerwearFinderImageIsUploaded = outerwearFinderImageIsInline || outerwearFinderImage.startsWith("https://ik.imagekit.io/");
 
   useEffect(() => {
     if (!open || !hasUnsavedSettings || typeof window === "undefined") return undefined;
@@ -1922,15 +1923,15 @@ export function AdminPanelModal({
                           />
                         </figure>
                         <div className="admin-finder-copy-fields">
-                          {outerwearFinderImageIsInline ? (
+                          {outerwearFinderImageIsUploaded ? (
                             <div className="admin-upload-state" role="status">
                               <CheckCircle2 size={18} aria-hidden="true" />
-                              <div><strong>Fotografía cargada desde tu dispositivo</strong><small>Guarda los ajustes para publicarla. La dirección técnica permanece oculta.</small></div>
+                              <div><strong>Fotografía cargada desde tu dispositivo</strong><small>{outerwearFinderImageIsInline ? "Guarda los ajustes para publicarla en su versión ligera." : "Publicada en su versión ligera."}</small></div>
                             </div>
                           ) : (
                             <label className="entity-field"><span>URL de la fotografía (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={outerwearFinderImage} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">También puedes usar «Cambiar fotografía» para cargar un archivo optimizado.</small></label>
                           )}
-                          {outerwearFinderImageIsInline && <details className="admin-settings-disclosure"><summary>Usar una URL en su lugar</summary><label className="entity-field"><span>URL de la fotografía</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value="" onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">Al escribir una URL, reemplazarás la fotografía cargada.</small></label></details>}
+                          {outerwearFinderImageIsUploaded && <details className="admin-settings-disclosure"><summary>Usar una URL en su lugar</summary><label className="entity-field"><span>URL de la fotografía</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value="" onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), image: event.target.value } }))} /><small className="helper-text">Al escribir una URL, reemplazarás la fotografía cargada.</small></label></details>}
                           <label className="entity-field"><span>Título</span><input className="input" maxLength={100} value={storeDraft?.outerwearFinder?.title || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), title: event.target.value } }))} /></label>
                           <label className="entity-field"><span>Descripción</span><textarea className="textarea" maxLength={240} value={storeDraft?.outerwearFinder?.description || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), description: event.target.value } }))} /></label>
                           <label className="entity-field"><span>Texto alternativo de la imagen</span><input className="input" maxLength={180} value={storeDraft?.outerwearFinder?.imageAlt || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, outerwearFinder: { ...(previous.outerwearFinder || {}), imageAlt: event.target.value } }))} /></label>
@@ -2002,7 +2003,7 @@ export function AdminPanelModal({
                       </div>
                       <div className="admin-settings-save-actions">
                         {hasStoreDraftChanges && <button type="button" className="btn btn-outline" onClick={() => setStoreDraft(storeSettings)} disabled={storeSaveBusy || maintenanceSaveBusy}>Deshacer cambios</button>}
-                        <button type="button" className="btn btn-primary" onClick={saveStoreConfiguration} disabled={storeSaveBusy || maintenanceSaveBusy || !hasStoreDraftChanges} aria-busy={storeSaveBusy}>
+                        <button type="button" className="btn btn-primary" onClick={saveStoreConfiguration} disabled={storeSaveBusy || maintenanceSaveBusy || (!hasStoreDraftChanges && !outerwearFinderImageIsInline)} aria-busy={storeSaveBusy}>
                           <ShieldCheck size={16} />{storeSaveBusy ? "Guardando…" : "Guardar ajustes"}
                         </button>
                       </div>

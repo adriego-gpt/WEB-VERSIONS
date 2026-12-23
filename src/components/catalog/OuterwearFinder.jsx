@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { applyImageFallback, getResponsiveImageSources } from "../../domain/products/imageSources.js";
 
 const FALLBACK_OPTIONS = Object.freeze([
   {
@@ -55,13 +56,14 @@ export function OuterwearFinder({ settings = {}, ready = true, onApplySelection,
             src={isDefaultImage ? "/editorial/outerwear-finder-1200.webp" : image}
             srcSet={isDefaultImage
               ? "/editorial/outerwear-finder-720.webp 720w, /editorial/outerwear-finder-960.webp 960w, /editorial/outerwear-finder-1200.webp 1200w, /editorial/outerwear-finder-1448.webp 1448w"
-              : undefined}
+              : getResponsiveImageSources(image, [480, 640, 960])}
             alt={settings.imageAlt || "Tres modelos luciendo una gabardina, un acolchado con peluche y una chompa ligera"}
             loading="lazy"
             decoding="async"
             sizes="(min-width: 900px) 42vw, 100vw"
             width="1448"
             height="1086"
+            onError={(event) => applyImageFallback(event.currentTarget, "/editorial/outerwear-finder-960.webp")}
           />}
         </div>
 

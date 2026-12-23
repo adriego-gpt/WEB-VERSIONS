@@ -8525,6 +8525,21 @@ export default function App() {
     setEditorMessage("Guardando ajustes, tarifas y portada...");
     setEditorError("");
     try {
+      const finderImage = nextStoreSettings.outerwearFinder.image;
+      let finderImagePending = false;
+      if (isLegacyInlineCatalogImage(finderImage)) {
+        // Inside the settings, every visitor downloads the photo before seeing the store.
+        try {
+          const image = await uploadPreparedCatalogImage(dataUrlToBlob(finderImage));
+          nextStoreSettings.outerwearFinder = { ...nextStoreSettings.outerwearFinder, image };
+          setStoreDraft((previous) => (previous.outerwearFinder?.image === finderImage
+            ? { ...previous, outerwearFinder: { ...previous.outerwearFinder, image } }
+            : previous));
+        } catch {
+          // The other settings must not wait for the photo: it stays as it was.
+          finderImagePending = true;
+        }
+      }
       const syncResult = await syncCatalogSnapshot({
         storeSettings: nextStoreSettings,
       }, { silent: true, updateMaintenanceSettings: true });
@@ -8554,7 +8569,9 @@ export default function App() {
       setStoreDraft(confirmedStoreSettings);
       setEditorMessage("Ajustes de tienda guardados correctamente.");
       setEditorError("");
-      showToastMessage("Portada, envíos y mantenimiento guardados y sincronizados.", "success");
+      showToastMessage(finderImagePending
+        ? "Ajustes guardados. La fotografía no se pudo aligerar; guarda de nuevo para reintentarlo."
+        : "Portada, envíos y mantenimiento guardados y sincronizados.", finderImagePending ? "warning" : "success");
     } catch {
       setEditorMessage("");
       setEditorError("No pudimos guardar la configuración. Revisa tu conexión y vuelve a intentarlo.");
