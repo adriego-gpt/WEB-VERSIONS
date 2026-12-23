@@ -18052,7 +18052,7 @@ body:has(.admin-workspace-root) {
   color: #881337 !important;
 }
 
-.legal-alert-box.warning strong {
+.legal-alert-box.warning > div > strong {
   display: block;
   font-size: 13.5px;
   font-weight: 800;
@@ -18072,7 +18072,7 @@ body:has(.admin-workspace-root) {
   color: #713f12 !important;
 }
 
-.legal-alert-box.notice strong {
+.legal-alert-box.notice > div > strong {
   display: block;
   font-size: 13.5px;
   font-weight: 800;
@@ -18092,7 +18092,7 @@ body:has(.admin-workspace-root) {
   color: #1e40af !important;
 }
 
-.legal-alert-box.info strong {
+.legal-alert-box.info > div > strong {
   display: block;
   font-size: 13.5px;
   font-weight: 800;
