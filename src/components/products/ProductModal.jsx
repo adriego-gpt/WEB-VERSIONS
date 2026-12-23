@@ -708,7 +708,7 @@ export function ProductModal({
                   )}
                 </div>
                 <div className="product-modal-badges">
-                  {discount > 0 && <span className="badge badge-offer">-{discount}%</span>}
+                  {product.offerEnabled && discount > 0 && <span className="badge badge-offer">-{discount}%</span>}
                   {product.newArrival && distinctiveLabels?.newArrival !== false && <span className="badge badge-dark">Nuevo</span>}
                 </div>
               </div>
@@ -834,7 +834,7 @@ export function ProductModal({
               )}
             </div>
 
-            <PurchaseConditions onSale={discount > 0} whatsappLink={contactSettings.whatsappLink} />
+            <PurchaseConditions onSale={Boolean(product.offerEnabled)} whatsappLink={contactSettings.whatsappLink} address={contactSettings.address} />
 
             {recommendations.length > 0 && onOpenRecommendation && (
               <section className="product-modal-related" aria-labelledby="product-related-title">
@@ -857,7 +857,7 @@ export function ProductModal({
                     {recommendations.map((recommendedProduct) => {
                       const recommendedSelection = getSelectionForColor(recommendedProduct, null);
                       const recommendedImage = getImagesForColor(recommendedProduct, recommendedSelection?.color)[0] || FALLBACK_IMAGE;
-                      const recommendedDiscount = discountPercent(recommendedProduct.price, recommendedProduct.oldPrice);
+                      const recommendedDiscount = recommendedProduct.offerEnabled ? discountPercent(recommendedProduct.price, recommendedProduct.oldPrice) : 0;
                       return (
                         <button
                           key={recommendedProduct.id}

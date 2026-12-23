@@ -1,16 +1,18 @@
 /**
  * Short purchase conditions for the product page. They must say the same as
  * the exchange policy in LegalModal: offers and one-off pieces are final sale.
- * `allowed: false` draws the symbol crossed out, like on a garment care label.
+ * `onSale` means the product is active in the admin "Ofertas" section; an old
+ * price shown crossed out does not make it final sale.
  */
-export function getPurchaseConditions({ onSale = false } = {}) {
-  return [
-    onSale
-      ? { id: "exchange", allowed: false, title: "Oferta sin cambios", detail: "Es venta final" }
-      : { id: "exchange", allowed: true, title: "7 días para cambiarla", detail: "Sin uso y con etiquetas" },
-    { id: "refund", allowed: false, title: "No devolvemos dinero", detail: "Revisa bien tu talla" },
-    { id: "delivery", allowed: true, title: "Envío a todo Ecuador", detail: "O retiro en el local" },
-  ];
+export function getPurchaseConditions({ onSale = false, address = "" } = {}) {
+  const place = String(address || "").split(",")[0].trim();
+  return {
+    exchange: onSale
+      ? { title: "Precio de oferta, venta final", detail: "Esta prenda no tiene cambio. Si dudas con la talla o el color, te ayudamos a elegir antes de comprar." }
+      : { title: "Cámbiala en 7 días", detail: "Por otra talla o por otra prenda, sin uso y con sus etiquetas. Las piezas únicas son venta final." },
+    delivery: [
+      { title: "En tu casa", detail: "Envíos a todo Ecuador" },
+      { title: "En la tienda", detail: place ? `Retiro en ${place}` : "Retiro en el local" },
+    ],
+  };
 }
-
-export const PURCHASE_CONDITIONS_NOTE = "Las piezas únicas y las ofertas no tienen cambio.";

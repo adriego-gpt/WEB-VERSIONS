@@ -1,5 +1,5 @@
 import React from "react";
-import { X, ShieldCheck, RefreshCw, FileText, Cookie, AlertTriangle, CheckCircle2, Ban } from "lucide-react";
+import { X } from "lucide-react";
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useOverlayHistory } from "../../hooks/useOverlayHistory";
@@ -7,21 +7,22 @@ import { normalizeSafeUrl } from "../../utils/url.js";
 import { normalizeWhatsAppInternationalNumber } from "../../utils/phone.js";
 
 const tabs = [
-  { id: "exchanges", label: "Cambios de prenda", icon: RefreshCw },
-  { id: "privacy", label: "Privacidad", icon: ShieldCheck },
-  { id: "terms", label: "Términos de compra", icon: FileText },
-  { id: "cookies", label: "Cookies", icon: Cookie },
+  { id: "exchanges", label: "Cambios", title: "Cambios de prenda", lead: "Qué prendas puedes cambiar, en cuánto tiempo y cómo pedirlo." },
+  { id: "terms", label: "Compras", title: "Términos de compra", lead: "Precios, pago, entrega y el tiempo que guardamos tus prendas." },
+  { id: "privacy", label: "Privacidad", title: "Privacidad", lead: "Qué datos usamos, para qué y cómo pedir que los corrijamos o eliminemos." },
+  { id: "cookies", label: "Cookies", title: "Cookies", lead: "Qué guarda la web en tu navegador y cómo controlarlo." },
 ];
 
 function Section({ title, children }) {
-  return <section className="legal-card-section"><h3>{title}</h3>{children}</section>;
+  return <section className="legal-section"><h4>{title}</h4><div>{children}</div></section>;
 }
 
 export function LegalModal({ open, tab = "exchanges", onTabChange, onClose, brandName = "Adriego Store", contactSettings = {} }) {
   const containerRef = useModalA11y(open, onClose);
   useOverlayHistory({ open, onClose, step: tab, onStepChange: onTabChange });
   if (!open) return null;
-  const currentTab = tabs.some((item) => item.id === tab) ? tab : "exchanges";
+  const currentDocument = tabs.find((item) => item.id === tab) || tabs[0];
+  const currentTab = currentDocument.id;
   const phone = normalizeWhatsAppInternationalNumber(contactSettings.whatsappNumber || contactSettings.phone || "");
   const whatsapp = phone ? `https://wa.me/${phone}` : normalizeSafeUrl(contactSettings.whatsappLink);
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactSettings.email || "") ? contactSettings.email : "";
@@ -31,31 +32,39 @@ export function LegalModal({ open, tab = "exchanges", onTabChange, onClose, bran
     <AnimatePresence>
       <Motion.div className="modal-backdrop modal-backdrop-priority" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
         <Motion.div ref={containerRef} className="sheet legal-sheet" role="dialog" aria-modal="true" aria-labelledby="legal-title" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.2 }} onClick={(event) => event.stopPropagation()}>
-          <div className="legal-sheet-header"><div className="legal-header-copy"><h2 id="legal-title">Políticas y condiciones</h2><p className="legal-updated">{brandName} · Actualizadas el 22 de septiembre de 2026</p></div><button type="button" className="icon-btn close-btn" onClick={onClose} aria-label="Cerrar políticas"><X size={18} /></button></div>
+          <button type="button" className="icon-btn close-btn legal-close" onClick={onClose} aria-label="Cerrar políticas"><X size={18} /></button>
+          <div className="legal-rail">
+          <h2 id="legal-title">Políticas y condiciones</h2>
           <div className="legal-tabs-nav" role="tablist" aria-label="Documentos de la tienda">
-            {tabs.map(({ id, label, icon }) => { const Icon = icon; return <button key={id} type="button" role="tab" id={`legal-tab-${id}`} aria-controls={`legal-tabpanel-${id}`} aria-selected={currentTab === id} tabIndex={currentTab === id ? 0 : -1} className={`legal-tab-btn${currentTab === id ? " active" : ""}`} onClick={() => onTabChange?.(id)} onKeyDown={(event) => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            {tabs.map(({ id, label }) => <button key={id} type="button" role="tab" id={`legal-tab-${id}`} aria-controls={`legal-tabpanel-${id}`} aria-selected={currentTab === id} tabIndex={currentTab === id ? 0 : -1} className={`legal-tab-btn${currentTab === id ? " active" : ""}`} onClick={() => onTabChange?.(id)} onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
               const index = tabs.findIndex((item) => item.id === id);
-              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
               onTabChange?.(tabs[next].id);
               document.getElementById(`legal-tab-${tabs[next].id}`)?.focus();
-            }}><Icon size={15} aria-hidden="true" /><span>{label}</span></button>; })}
+            }}>{label}</button>)}
           </div>
-          <div className="legal-sheet-content" role="tabpanel" tabIndex={0} id={`legal-tabpanel-${currentTab}`} aria-labelledby={`legal-tab-${currentTab}`}>
+          <p className="legal-updated">{brandName}<br />Actualizadas el 22 de diciembre de 2026</p>
+          </div>
+          <div key={currentTab} className="legal-sheet-content" role="tabpanel" tabIndex={0} id={`legal-tabpanel-${currentTab}`} aria-labelledby={`legal-tab-${currentTab}`}>
+            <header className="legal-document-header"><h3>{currentDocument.title}</h3><p>{currentDocument.lead}</p></header>
             <div className="legal-body-section">
               {currentTab === "exchanges" && <>
-                <div className="legal-alert-box warning"><AlertTriangle size={22} className="legal-alert-icon" aria-hidden="true" /><div><strong>POLÍTICA COMERCIAL: SOLO CAMBIOS</strong><p>En <strong>{brandName}</strong> aceptamos <strong>cambios directos de talla o prenda</strong> a precio regular. <strong>No ofrecemos devoluciones voluntarias ni reembolsos comerciales de dinero</strong>, ni emitimos saldo a favor. Se mantienen las excepciones legales indicadas al final.</p></div></div>
-                <div className="legal-alert-box notice"><Ban size={22} className="legal-alert-icon" aria-hidden="true" /><div><strong>OFERTAS, REMATES Y PRENDAS ÚNICAS: VENTA FINAL</strong><p>Los productos adquiridos en oferta, descuento, promoción o liquidación, así como los remates y prendas únicas, <strong>no aplican para cambios comerciales ni devoluciones voluntarias</strong>. Revisa la talla, las medidas, el color y la descripción antes de comprar.</p></div></div>
+                <div className="legal-compare">
+                  <div className="is-exchangeable"><span>Precio regular</span><strong>7 días para cambiarla</strong><p>Aceptamos cambios directos de talla o prenda en todo lo que no esté en Ofertas.</p></div>
+                  <div><span>Ofertas, remates y prendas únicas</span><strong>Venta final</strong><p>Las prendas publicadas en Ofertas, los remates y las piezas únicas no aplican para cambios comerciales ni devoluciones voluntarias.</p></div>
+                </div>
+                <p className="legal-statement">En {brandName} no ofrecemos devoluciones voluntarias ni reembolsos comerciales de dinero, ni emitimos saldo a favor. Se mantienen las excepciones legales indicadas al final. Revisa la talla, las medidas, el color y la descripción antes de comprar.</p>
                 <Section title="1. Condiciones para solicitar un cambio"><ul className="legal-list">
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Plazo comercial:</strong> Tienes hasta <strong>7 días calendario</strong> desde la recepción o retiro para solicitar el cambio de una prenda a precio regular. Este plazo no reduce los plazos ni derechos exigidos por ley.</span></li>
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Estado de la prenda:</strong> Debe estar completamente nueva, sin uso, sin lavar y sin alteraciones.</span></li>
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Etiquetas y empaque:</strong> Conserva las etiquetas originales intactas, los códigos y el empaque original.</span></li>
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Inspección previa:</strong> Para cambios por preferencia, revisaremos que no existan olores, manchas ni signos de uso. Estas condiciones no excluyen soluciones por defectos o errores del pedido.</span></li>
+                  <li><strong>Plazo comercial</strong><span>Tienes hasta <strong>7 días calendario</strong> desde la recepción o retiro para solicitar el cambio de una prenda a precio regular. Este plazo no reduce los plazos ni derechos exigidos por ley.</span></li>
+                  <li><strong>Estado de la prenda</strong><span>Debe estar completamente nueva, sin uso, sin lavar y sin alteraciones.</span></li>
+                  <li><strong>Etiquetas y empaque</strong><span>Conserva las etiquetas originales intactas, los códigos y el empaque original.</span></li>
+                  <li><strong>Inspección previa</strong><span>Para cambios por preferencia, revisaremos que no existan olores, manchas ni signos de uso. Estas condiciones no excluyen soluciones por defectos o errores del pedido.</span></li>
                 </ul></Section>
                 <Section title="2. Modalidad del cambio"><p>El cambio comercial aplica únicamente para productos a precio regular y se realiza por:</p><ul className="legal-list">
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Cambio de talla:</strong> Del mismo modelo adquirido, sujeto a disponibilidad de inventario.</span></li>
-                  <li><CheckCircle2 size={16} className="bullet-icon" aria-hidden="true" /><span><strong>Cambio por otra prenda:</strong> De igual valor. Si eliges una prenda de mayor precio, cancelas la diferencia. Si es de menor valor, puedes completar con otro artículo; en cambios comerciales no reembolsamos excedentes ni emitimos saldo a favor.</span></li>
+                  <li><strong>Cambio de talla</strong><span>Del mismo modelo adquirido, sujeto a disponibilidad de inventario.</span></li>
+                  <li><strong>Cambio por otra prenda</strong><span>De igual valor. Si eliges una prenda de mayor precio, cancelas la diferencia. Si es de menor valor, puedes completar con otro artículo; en cambios comerciales no reembolsamos excedentes ni emitimos saldo a favor.</span></li>
                 </ul></Section>
                 <Section title="3. Gastos de transporte y envío"><p>Los costos de transporte derivados de cambios comerciales de talla o modelo son asumidos por el comprador y se informan previamente. Si el cambio corresponde a un error de despacho o defecto atribuible a la tienda, asumiremos los gastos necesarios de la solución que corresponda.</p></Section>
                 <Section title="4. Solicitudes y excepciones legales"><p>Contáctanos con el código de pedido, la prenda y el motivo. Si existe un defecto o recibiste un artículo diferente, adjunta fotografías para ayudarnos a revisarlo.</p>{contact}<p>Esta política comercial y la condición de venta final no limitan los cambios o devoluciones exigidos por ley ni las soluciones por defectos o errores del pedido. Conforme al artículo 45 de la Ley Orgánica de Defensa del Consumidor de Ecuador, se mantiene el derecho de devolución o cambio dentro del término de quince (15) días posteriores a la recepción, cuando lo permitan la naturaleza de la prenda y su estado. Si legalmente corresponde un reembolso, coordinaremos el medio y plazo; no lo sustituiremos obligatoriamente por otra prenda o saldo de tienda.</p></Section>
