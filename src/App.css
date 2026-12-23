@@ -20395,3 +20395,122 @@ body:has(.admin-workspace-root) {
 .hero-badge {
   justify-self: start;
 }
+
+/* Panel: catálogo, ofertas y editor legibles en cualquier ancho. */
+.admin-workspace-root .admin-catalog-title-row > div {
+  min-width: 0;
+}
+
+.admin-workspace-root .admin-catalog-meta,
+.admin-workspace-root .admin-offer-prices {
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+
+.admin-workspace-root .admin-catalog-meta > span {
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-workspace-root .admin-catalog-meta > .admin-status-label::before,
+.admin-workspace-root .admin-catalog-meta > .is-featured::before {
+  content: none;
+}
+
+.admin-workspace-root .inventory-summary-strip > div {
+  justify-items: center;
+}
+
+@media (max-width: 900px) {
+  .admin-workspace-root .admin-modal-content,
+  .admin-workspace-root .admin-layout,
+  .admin-workspace-root .admin-tab-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-workspace-root .admin-offer-item {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .admin-workspace-root .admin-offer-controls,
+  .admin-workspace-root .admin-catalog-actions {
+    grid-column: 1 / -1;
+  }
+
+  .admin-workspace-root .admin-catalog-item {
+    grid-template-columns: 28px 64px minmax(0, 1fr);
+  }
+
+  .admin-workspace-root .admin-catalog-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .admin-workspace-root .product-editor-overview {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .admin-workspace-root .product-editor-overview .product-draft-indicator {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-workspace-root .admin-catalog-title-row h5,
+  .admin-workspace-root .admin-offer-heading h5 {
+    white-space: normal;
+  }
+
+  .admin-workspace-root .admin-catalog-tools,
+  .admin-workspace-root .admin-offer-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-workspace-root .admin-offer-value-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-workspace-root .product-editor-footer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .admin-workspace-root .product-editor-footer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-workspace-root .product-editor-footer-actions > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .admin-workspace-root .product-editor-footer-actions .btn {
+    min-width: 0;
+    padding-inline: 10px;
+  }
+
+  .admin-workspace-root .admin-settings-save-actions > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .admin-workspace-root .coupon-list-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+    padding-block: 10px;
+  }
+
+  .admin-workspace-root .coupon-list-header > div {
+    justify-content: space-between;
+  }
+
+  .admin-workspace-root .coupon-list-header span {
+    white-space: nowrap;
+  }
+}
