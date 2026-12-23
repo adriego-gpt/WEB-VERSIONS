@@ -17,6 +17,7 @@ import { useSwipeGesture } from "../../hooks/useSwipeGesture";
 import { useImagePending } from "../../hooks/useImagePending.js";
 import { ImageLoadingIndicator } from "../ui/ImageLoadingIndicator.jsx";
 import { currency, discountPercent } from "../../utils/currency";
+import { leaveHistoryEntries } from "../../utils/historyExit.js";
 import { getProductColorSwatch } from "../../utils/productColor";
 import { triggerHaptic } from "../../utils/haptics";
 import { clampImagePan, zoomImageAtPoint } from "../../domain/products/imageZoom";
@@ -84,6 +85,7 @@ export function ProductModal({
   onOpenRecommendation,
   mobileHeader,
   interactionSuspended = false,
+  onOpenLegal,
   contactSettings = {},
 }) {
   const productTitleId = useId();
@@ -214,7 +216,7 @@ export function ProductModal({
 
   const closeImagePreview = useCallback(() => {
     if (typeof window !== "undefined" && window.history.state?.adriegoOverlayKey === previewHistoryKeyRef.current) {
-      window.history.back();
+      leaveHistoryEntries();
       return;
     }
     resetImagePreview();
@@ -222,7 +224,7 @@ export function ProductModal({
 
   const closeProductDetail = useCallback(() => {
     if (typeof window !== "undefined" && window.history.state?.__adriegoProductPage) {
-      window.history.back();
+      leaveHistoryEntries(window.history.state.__adriegoProductDepth);
       return;
     }
     onCloseRef.current?.();
@@ -492,17 +494,10 @@ export function ProductModal({
 
   useEffect(() => {
     if (!product?.id || typeof window === "undefined") return undefined;
-    const productPath = window.location.pathname;
+    // The app shows the product that matches the address, so Back can return
+    // to the previous product. Only the enlarged photo is closed from here.
     const handlePopState = () => {
-      if (interactionSuspended) return;
-      if (imagePreviewOpenRef.current) {
-        resetImagePreview();
-        return;
-      }
-      // Account overlays add entries at the same product URL. Closing those
-      // entries must not also dismiss the underlying product.
-      if (window.location.pathname === productPath) return;
-      onCloseRef.current?.();
+      if (!interactionSuspended && imagePreviewOpenRef.current) resetImagePreview();
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -834,7 +829,7 @@ export function ProductModal({
               )}
             </div>
 
-            <PurchaseConditions onSale={Boolean(product.offerEnabled)} whatsappLink={contactSettings.whatsappLink} address={contactSettings.address} />
+            <PurchaseConditions onSale={Boolean(product.offerEnabled)} address={contactSettings.address} mapsLink={contactSettings.mapsLink} onOpenLegal={onOpenLegal} />
 
             {recommendations.length > 0 && onOpenRecommendation && (
               <section className="product-modal-related" aria-labelledby="product-related-title">

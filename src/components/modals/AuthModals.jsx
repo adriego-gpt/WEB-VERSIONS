@@ -19,7 +19,6 @@ export function UserAuthModal({
   onFieldChange,
   onTogglePasswordVisibility,
   onSubmit,
-  onOpenLegal,
 }) {
   const isRegister = mode === "register";
   useOverlayHistory({ open, onClose, step: mode, onStepChange: onModeChange });
@@ -322,29 +321,9 @@ export function UserAuthModal({
                     />
                     <span className="auth-legal-text">
                       He leído y acepto los{" "}
-                      <button
-                        type="button"
-                        className="link-btn auth-legal-link"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          onOpenLegal?.("terms");
-                        }}
-                      >
-                        Términos y condiciones
-                      </button>{" "}
+                      <a className="auth-legal-link" href="/legal/terminos" target="_blank" rel="noopener">Términos y condiciones</a>{" "}
                       y las{" "}
-                      <button
-                        type="button"
-                        className="link-btn auth-legal-link"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          onOpenLegal?.("privacy");
-                        }}
-                      >
-                        Políticas de privacidad y protección de datos
-                      </button>.
+                      <a className="auth-legal-link" href="/legal/privacidad" target="_blank" rel="noopener">Políticas de privacidad y protección de datos</a>.
                     </span>
                   </label>
                   {fieldErrors.termsAccepted && (
@@ -386,29 +365,9 @@ export function UserAuthModal({
             {isLogin && (
               <p className="auth-login-legal-note">
                 Al iniciar sesión, aceptas nuestros{" "}
-                <button
-                  type="button"
-                  className="link-btn auth-legal-link"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onOpenLegal?.("terms");
-                  }}
-                >
-                  Términos y condiciones
-                </button>{" "}
+                <a className="auth-legal-link" href="/legal/terminos" target="_blank" rel="noopener">Términos y condiciones</a>{" "}
                 y las{" "}
-                <button
-                  type="button"
-                  className="link-btn auth-legal-link"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onOpenLegal?.("privacy");
-                  }}
-                >
-                  Políticas de privacidad y protección de datos
-                </button>.
+                <a className="auth-legal-link" href="/legal/privacidad" target="_blank" rel="noopener">Políticas de privacidad y protección de datos</a>.
               </p>
             )}
 

@@ -9,13 +9,17 @@ const read = (path) => fs.readFile(new URL(`../../${path}`, import.meta.url), "u
 test("purchase conditions match the exchange policy", async () => {
   const sale = getPurchaseConditions({ onSale: true }).exchange;
   const regular = getPurchaseConditions().exchange;
-  assert.match(sale.title, /venta final/);
-  assert.match(sale.detail, /no tiene cambio/);
+  assert.match(sale.title, /Venta final/);
+  assert.match(sale.detail, /sin cambio/);
   assert.doesNotMatch(sale.title + sale.detail, /7 días/);
   assert.match(regular.title, /7 días/);
-  assert.match(regular.detail, /piezas únicas son venta final/);
-  assert.equal(getPurchaseConditions({ address: "Centro Comercial El Tejar, Pasillo 1A" }).delivery[1].detail, "Retiro en Centro Comercial El Tejar");
-  const [policy, label] = await Promise.all([read("src/components/modals/LegalModal.jsx"), read("src/components/products/PurchaseConditions.jsx")]);
+  assert.match(regular.detail, /salvo piezas únicas/);
+  const { delivery, pickup } = getPurchaseConditions({ address: "Centro Comercial El Tejar, Pasillo 1A", mapsLink: "https://maps.app.goo.gl/abc" });
+  assert.equal(`${delivery} ${pickup.place}`, "Envíos a todo Ecuador o retiro en Centro Comercial El Tejar");
+  assert.equal(pickup.mapsLink, "https://maps.app.goo.gl/abc");
+  assert.match(getPurchaseConditions({ address: "Centro Comercial El Tejar" }).pickup.mapsLink, /^https:\/\/www\.google\.com\/maps\/search/);
+  assert.deepEqual(getPurchaseConditions().pickup, { place: "el local", mapsLink: "" });
+  const [policy, label] = await Promise.all([read("src/components/legal/LegalPage.jsx"), read("src/components/products/PurchaseConditions.jsx")]);
   assert.match(policy, /7 días calendario/);
   assert.match(label, /href="\/legal\/cambios"/);
 });

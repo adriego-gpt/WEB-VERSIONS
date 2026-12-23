@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Check, CircleAlert, Info, X } from "lucide-react";
+import { getNotificationScreen, measureNotificationPlacement } from "../../domain/notifications/placement.js";
 import { getNotificationPresentation } from "../../domain/notifications/presentation.js";
 
 export function StoreNotification({ notification, onDismiss, onOpenCart, cartOpen, durationMs }) {
   const [hoveredNotification, setHoveredNotification] = useState(null);
   const [focusedNotification, setFocusedNotification] = useState(null);
+  const [placement, setPlacement] = useState(null);
   const { tone, duration, title, hasAction } = getNotificationPresentation(notification, { cartOpen, durationMs });
 
   useEffect(() => {
@@ -13,10 +15,29 @@ export function StoreNotification({ notification, onDismiss, onOpenCart, cartOpe
     return () => window.clearTimeout(timer);
   }, [notification, hoveredNotification, focusedNotification, duration, onDismiss]);
 
+  // Measured before painting, so the notice appears directly in its free space.
+  useLayoutEffect(() => {
+    if (!notification) return undefined;
+    let screen = "";
+    const place = () => {
+      screen = getNotificationScreen();
+      setPlacement(measureNotificationPlacement());
+    };
+    place();
+    // A panel may open or close while the notice is showing.
+    const watcher = window.setInterval(() => { if (getNotificationScreen() !== screen) place(); }, 200);
+    window.addEventListener("resize", place);
+    return () => {
+      window.clearInterval(watcher);
+      window.removeEventListener("resize", place);
+    };
+  }, [notification, cartOpen]);
+
+  const { align = "center", ...position } = placement || {};
   const Icon = tone === "success" ? Check : tone === "info" ? Info : CircleAlert;
 
   return (
-    <div className="notification-region" aria-live={tone === "error" || notification?.kind === "stock" ? "assertive" : "polite"} aria-atomic="true">
+    <div className={`notification-region is-${align}`} style={position} aria-live={tone === "error" || notification?.kind === "stock" ? "assertive" : "polite"} aria-atomic="true">
       {notification && (
           <div
             key={notification.id}

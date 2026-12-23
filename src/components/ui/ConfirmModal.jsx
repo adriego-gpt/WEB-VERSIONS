@@ -1,5 +1,4 @@
 import React, { useEffect, useId, useRef } from "react";
-import { AlertTriangle } from "lucide-react";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -85,7 +84,6 @@ export function ConfirmModal({
             aria-labelledby={titleId}
             aria-describedby={descriptionId}
           >
-            <div className="confirm-modal-icon" aria-hidden="true"><AlertTriangle size={22} /></div>
             <div>
               <h2 id={titleId} className="confirm-modal-title">{title}</h2>
               <p id={descriptionId} className="confirm-modal-description">{description}</p>

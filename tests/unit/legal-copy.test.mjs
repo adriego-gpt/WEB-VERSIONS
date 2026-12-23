@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 
-const source = await fs.readFile(new URL("../../src/components/modals/LegalModal.jsx", import.meta.url), "utf8");
+const source = await fs.readFile(new URL("../../src/components/legal/LegalPage.jsx", import.meta.url), "utf8");
 const exchanges = source.slice(source.indexOf('{currentTab === "exchanges"'), source.indexOf('{currentTab === "privacy"'));
 const terms = source.slice(source.indexOf('{currentTab === "terms"'), source.indexOf('{currentTab === "cookies"'));
 const cookies = source.slice(source.indexOf('{currentTab === "cookies"'));
@@ -25,6 +25,14 @@ test("updated cookies and privacy disclosures remain intact", () => {
   for (const text of ["30 días", "12 horas", "72 horas", "6 horas", "identificador de reserva de stock", "Google puede utilizar cookies", "Umami no utiliza cookies", "Do Not Track"]) assert.ok(cookies.includes(text));
   for (const text of ["avisos de pedidos por Telegram", "conservamos el comprobante", "Superintendencia de Protección de Datos Personales"]) assert.ok(source.includes(text));
   for (const text of ["texto de búsqueda", "códigos de pedido", "22 de diciembre de 2026"]) assert.ok(source.includes(text));
-  assert.match(source, /useOverlayHistory\(/);
-  assert.match(source, /useModalA11y\(/);
+  // The policies are a page of their own, never a window over the store.
+  assert.doesNotMatch(source, /useOverlayHistory|role="dialog"|modal-backdrop/);
+  assert.match(source, /<h1 /);
+});
+test("each policy closes with its own help instead of repeating the store footer", async () => {
+  assert.equal(source.match(/help: \{ title: /g).length, 4);
+  assert.equal(source.match(/className="legal-help"/g).length, 1);
+  const app = (await fs.readFile(new URL("../../src/App.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(app, /\{legalPage \? \(\n\s*<footer className="footer-minimal container">/);
+  assert.match(app, /<LegalPage[\s\S]{0,260}onOpenOrders=\{openOrdersPage\}/);
 });

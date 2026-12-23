@@ -83,8 +83,8 @@ test("browser Back to the cart closes the product even when a cart line was bein
   const effect = source.slice(start, end);
   let selected = reservedProduct;
   let editing = "p-blue-M";
-  new Function("useEffect", "catalogReady", "productRouteSlug", "products", "selectedProduct", "editingCartItemKey", "setSelectedProduct", "setEditingCartItemKey", "slugify", effect)(
-    callback => callback(), true, "", [reservedProduct], selected, editing, value => { selected = value; }, value => { editing = value; }, value => value,
+  new Function("useEffect", "catalogReady", "legalRouteTab", "productRouteSlug", "products", "selectedProduct", "editingCartItemKey", "setSelectedProduct", "setEditingCartItemKey", "slugify", effect)(
+    callback => callback(), true, "", "", [reservedProduct], selected, editing, value => { selected = value; }, value => { editing = value; }, value => value,
   );
   assert.equal(selected, null);
   assert.equal(editing, null);

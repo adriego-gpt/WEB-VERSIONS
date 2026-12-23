@@ -25,7 +25,7 @@ export function useOverlayHistory({ open, onClose, step, onStepChange }) {
     const restore = () => {
       const modal = window.history.state?.adriegoModal;
       if (modal?.key !== key) callbacks.current.onClose?.();
-      else if (modal.step !== undefined) callbacks.current.onStepChange?.(modal.step);
+      else if (modal.step !== undefined && modal.step !== initialStep.current) callbacks.current.onStepChange?.(modal.step);
     };
     window.addEventListener("popstate", restore);
     return () => {

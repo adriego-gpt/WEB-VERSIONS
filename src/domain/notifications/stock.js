@@ -17,7 +17,7 @@ export function getStockNotificationPresentation(result = {}) {
   if (code === "OFFLINE" || /no pudimos (?:verificar|proteger)|sin conexión/i.test(message)) {
     return {
       title: "No pudimos verificar el stock",
-      message: "Revisa tu conexión antes de realizar el pago.",
+      message: "Revisa tu conexión antes de pagar.",
       key: code,
     };
   }

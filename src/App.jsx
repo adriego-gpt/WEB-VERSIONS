@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { alignImageViews } from "./domain/products/imageViews.js";
 import { getPublicSiteOrigin } from "./constants/site.js";
 import { DEFAULT_HERO_IMAGE } from "./domain/store/defaultHero.js";
@@ -10,7 +10,6 @@ import {
   ShoppingBag,
   Plus,
   Minus,
-  Trash2,
   MessageCircle,
   Search,
   Filter,
@@ -94,6 +93,7 @@ import { dataUrlToBlob, uploadCatalogProductImage, uploadPreparedCatalogImage } 
 import { uploadCatalogImageFiles } from "./domain/admin/catalogImageUpload";
 import { isLegacyInlineCatalogImage, migrateLegacyCatalogImages } from "./domain/admin/legacyImageMigration";
 import { useBodyScrollLock } from "./hooks/useBodyScrollLock";
+import { leaveHistoryEntries } from "./utils/historyExit.js";
 import { useMobileNavGuards } from "./hooks/useMobileNavGuards";
 import { useSwipeGesture } from "./hooks/useSwipeGesture";
 import { useImagePending } from "./hooks/useImagePending.js";
@@ -243,7 +243,7 @@ const CartSummaryModal = lazyWithRetry(() => import("./components/cart/CartSumma
 const FavoritesModal = lazyWithRetry(() => import("./components/cart/FavoritesModal"));
 const ProfileQuickMenu = lazyWithRetry(() => import("./components/cart/ProfileQuickMenu"));
 const OrdersModal = lazyWithRetry(() => import("./components/orders/OrdersModal"));
-const LegalModal = lazyWithRetry(() => import("./components/modals/LegalModal").then((module) => ({ default: module.LegalModal })));
+const LegalPage = lazyWithRetry(() => import("./components/legal/LegalPage"));
 const OrderSuccessRedirectModal = lazyWithRetry(() => import("./components/modals/OrderSuccessRedirectModal").then((module) => ({ default: module.OrderSuccessRedirectModal || module.default })));
 const ConfirmModal = lazyWithRetry(() => import("./components/ui/ConfirmModal").then((module) => ({ default: module.ConfirmModal || module.default })));
 
@@ -269,6 +269,7 @@ const ORDERS_PAGE_HISTORY_KEY = "__adriegoOrdersPage";
 const CART_PAGE_HISTORY_KEY = "__adriegoCartPage";
 const FAVORITES_PAGE_HISTORY_KEY = "__adriegoFavoritesPage";
 const PRODUCT_PAGE_HISTORY_KEY = "__adriegoProductPage";
+const PRODUCT_DEPTH_HISTORY_KEY = "__adriegoProductDepth";
 const LEGAL_PAGE_HISTORY_KEY = "__adriegoLegalPage";
 const CATALOG_SCROLL_HISTORY_KEY = "__adriegoCatalogScrollY";
 const PRIVATE_UTILITY_ROUTES = new Set(["/carrito", "/favoritos", "/pedidos"]);
@@ -1697,10 +1698,6 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authPasswordVisible, setAuthPasswordVisible] = useState(false);
   const [authResetEmailLocked, setAuthResetEmailLocked] = useState(false);
-  const [legalModalState, setLegalModalState] = useState(() => {
-    const initialTab = typeof window === "undefined" ? "" : LEGAL_ROUTE_TO_TAB[window.location.pathname || ""];
-    return { open: Boolean(initialTab), tab: initialTab || "exchanges" };
-  });
   const [orderSuccessModal, setOrderSuccessModal] = useState(() => (
     normalizePendingWhatsAppConfirmation(
       readStorage(STORAGE_KEYS.pendingWhatsAppConfirmation, null),
@@ -1986,32 +1983,32 @@ export default function App() {
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
   const adminRouteActive = isAdminRoute(normalizedPathname);
   const legalRouteTab = LEGAL_ROUTE_TO_TAB[normalizedPathname] || "";
-  const openLegalDocument = useCallback((requestedTab = "terms", { replace = false } = {}) => {
-    const tab = LEGAL_TAB_TO_ROUTE[requestedTab] ? requestedTab : "terms";
-    const nextRoute = LEGAL_TAB_TO_ROUTE[tab];
-    setLegalModalState({ open: true, tab });
-    if (typeof window === "undefined" || window.location.pathname === nextRoute) return;
-    const state = { ...(window.history.state || {}), [LEGAL_PAGE_HISTORY_KEY]: true };
-    if (replace) window.history.replaceState(state, document.title, nextRoute);
-    else window.history.pushState(state, document.title, nextRoute);
-    setPathname(nextRoute);
-  }, []);
-  const closeLegalDocument = useCallback(() => {
-    setLegalModalState((previous) => ({ ...previous, open: false }));
-    if (typeof window === "undefined" || !LEGAL_ROUTE_TO_TAB[window.location.pathname]) return;
-    if (window.history.state?.[LEGAL_PAGE_HISTORY_KEY]) {
-      window.history.back();
-      return;
-    }
-    window.history.replaceState({}, document.title, "/");
-    setPathname("/");
-  }, []);
   const rememberCatalogReturnPoint = useCallback(() => {
-    if (typeof window === "undefined" || window.location.pathname !== "/") return;
+    if (typeof window === "undefined" || (window.location.pathname !== "/" && !LEGAL_ROUTE_TO_TAB[window.location.pathname])) return;
     window.history.replaceState({
       ...(window.history.state || {}),
       [CATALOG_SCROLL_HISTORY_KEY]: Math.max(0, window.scrollY || 0),
     }, document.title, window.location.href);
+  }, []);
+  const openLegalDocument = useCallback((requestedTab = "terms") => {
+    const tab = LEGAL_TAB_TO_ROUTE[requestedTab] ? requestedTab : "terms";
+    const nextRoute = LEGAL_TAB_TO_ROUTE[tab];
+    if (typeof window === "undefined" || window.location.pathname === nextRoute) return;
+    rememberCatalogReturnPoint();
+    const state = { ...(window.history.state || {}), [LEGAL_PAGE_HISTORY_KEY]: true, [CATALOG_SCROLL_HISTORY_KEY]: 0 };
+    // Moving between policies keeps one entry, so a single Back returns to the store.
+    if (LEGAL_ROUTE_TO_TAB[window.location.pathname]) window.history.replaceState(state, document.title, nextRoute);
+    else window.history.pushState(state, document.title, nextRoute);
+    setPathname(nextRoute);
+  }, [rememberCatalogReturnPoint]);
+  const closeLegalDocument = useCallback(() => {
+    if (typeof window === "undefined" || !LEGAL_ROUTE_TO_TAB[window.location.pathname]) return;
+    if (window.history.state?.[LEGAL_PAGE_HISTORY_KEY]) {
+      leaveHistoryEntries();
+      return;
+    }
+    window.history.replaceState({}, document.title, "/");
+    setPathname("/");
   }, []);
   const openOrdersPage = useCallback(() => {
     setShowProfileQuickMenu(false);
@@ -2027,7 +2024,7 @@ export default function App() {
     setShowOrdersModal(false);
     if (typeof window === "undefined" || window.location.pathname !== "/pedidos") return;
     if (window.history.state?.[ORDERS_PAGE_HISTORY_KEY]) {
-      window.history.back();
+      leaveHistoryEntries();
       return;
     }
     window.history.replaceState({}, document.title, "/");
@@ -2048,7 +2045,7 @@ export default function App() {
     setShowCartSummary(false);
     if (typeof window === "undefined" || window.location.pathname !== "/carrito") return;
     if (window.history.state?.[CART_PAGE_HISTORY_KEY]) {
-      window.history.go(-(readCheckoutHistoryDepth(window.history.state) + 1));
+      leaveHistoryEntries(readCheckoutHistoryDepth(window.history.state) + 1);
       return;
     }
     window.history.replaceState({}, document.title, "/");
@@ -2068,7 +2065,7 @@ export default function App() {
     setShowFavoritesPanel(false);
     if (typeof window === "undefined" || window.location.pathname !== "/favoritos") return;
     if (window.history.state?.[FAVORITES_PAGE_HISTORY_KEY]) {
-      window.history.back();
+      leaveHistoryEntries();
       return;
     }
     window.history.replaceState({}, document.title, "/");
@@ -2089,7 +2086,8 @@ export default function App() {
     if (selectedProduct) {
       setSelectedProduct(null);
     }
-    if (productRouteSlug && typeof window !== "undefined") {
+    // Any store page left behind here would reopen itself on Back or reload.
+    if (typeof window !== "undefined" && window.location.pathname !== "/" && !isAdminRoute(window.location.pathname)) {
       window.history.replaceState({}, document.title, "/");
       setPathname("/");
     }
@@ -2110,7 +2108,12 @@ export default function App() {
       window.setTimeout(focusSearchField, 240),
       window.setTimeout(focusSearchField, 420),
     ];
-  }, [selectedProduct, productRouteSlug]);
+  }, [selectedProduct]);
+
+  const shownPathRef = useRef(normalizedPathname);
+  useEffect(() => {
+    shownPathRef.current = normalizedPathname;
+  }, [normalizedPathname]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -2123,6 +2126,7 @@ export default function App() {
         adriegoNavigation: true,
         ...(initialPath === "/carrito" ? { [CART_PAGE_HISTORY_KEY]: true } : {}),
         ...(LEGAL_ROUTE_TO_TAB[initialPath] ? { [LEGAL_PAGE_HISTORY_KEY]: true } : {}),
+        ...(initialPath.startsWith("/producto/") ? { [PRODUCT_PAGE_HISTORY_KEY]: true, [PRODUCT_DEPTH_HISTORY_KEY]: 1 } : {}),
       }, document.title, originalUrl);
     }
     const handlePopState = (event) => {
@@ -2137,6 +2141,9 @@ export default function App() {
       setSizeFilter(nextCatalogState.size);
       setSortBy(nextCatalogState.sortBy);
       setCatalogPage(nextCatalogState.page);
+      // Login and similar windows open over the catalog without leaving it, so
+      // closing them must not move the page. Restore only when coming back.
+      if (shownPathRef.current === "/" || event.state?.[CATALOG_SCROLL_HISTORY_KEY] === undefined) return;
       const savedScrollY = Math.max(0, Number(event.state?.[CATALOG_SCROLL_HISTORY_KEY]) || 0);
       window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => window.scrollTo({ top: savedScrollY, behavior: "auto" }));
@@ -2156,12 +2163,9 @@ export default function App() {
     setShowOrdersModal(false);
   }, [normalizedPathname, showOrdersModal]);
 
-  useEffect(() => {
-    if (legalRouteTab) {
-      setLegalModalState({ open: true, tab: legalRouteTab });
-      return;
-    }
-    setLegalModalState((previous) => (previous.open ? { ...previous, open: false } : previous));
+  useLayoutEffect(() => {
+    // A policy opens at the top; coming back from the cart or the orders keeps the reading point.
+    if (legalRouteTab) window.scrollTo({ top: Number(window.history.state?.[CATALOG_SCROLL_HISTORY_KEY]) || 0, behavior: "instant" });
   }, [legalRouteTab]);
 
   useEffect(() => {
@@ -2309,7 +2313,7 @@ export default function App() {
     || showProfileQuickMenu
     || showUserAuth
     || showProfileModal
-    || legalModalState.open
+    || Boolean(legalRouteTab)
     || (!adminRouteActive && orderSuccessModal.open)
     || Boolean(selectedProduct);
   const heroAutoplayDelayMs = isMobileViewport ? 5600 : 4200;
@@ -3826,9 +3830,10 @@ export default function App() {
       }
     } else if (selectedProduct || editingCartItemKey) {
       setSelectedProduct(null);
-      setEditingCartItemKey(null);
+      // Reading a policy from the product keeps the cart line being edited.
+      if (!legalRouteTab) setEditingCartItemKey(null);
     }
-  }, [catalogReady, editingCartItemKey, productRouteSlug, products, selectedProduct]);
+  }, [catalogReady, editingCartItemKey, legalRouteTab, productRouteSlug, products, selectedProduct]);
 
   useEffect(() => {
     if (typeof document === "undefined") return undefined;
@@ -3948,10 +3953,12 @@ export default function App() {
     if (storageBackend !== "local-file") return;
     if (storageBackendWarningShownRef.current) return;
     storageBackendWarningShownRef.current = true;
-    showToastMessage(
-      "El servidor sigue en almacenamiento local temporal. Configura KV_REST_API_URL y KV_REST_API_TOKEN en Vercel para sincronización real entre dispositivos.",
-      "warning",
-    );
+    // Only the owner sees it, and only when the shared database is not connected.
+    showToastMessage({
+      title: "Modo de prueba",
+      message: "Los cambios son temporales y no llegan a la tienda publicada.",
+      tone: "warning",
+    });
   }, [catalogReady, isAdmin, showToastMessage, storageBackend]);
 
   useEffect(() => {
@@ -4308,7 +4315,6 @@ export default function App() {
     || (!adminRouteActive && !(storeSettings.maintenanceSettings.enabled && !isAdmin) && orderSuccessModal.open)
     || showUserAuth
     || showProfileModal
-    || legalModalState.open
     || destructiveConfirmation
     || (showMobileNav && isMobileViewport)
     || (showAdminPanel && isAdmin)
@@ -4617,7 +4623,7 @@ export default function App() {
             [CATALOG_SCROLL_HISTORY_KEY]: Math.max(0, window.scrollY || 0),
           }, document.title, window.location.href);
         }
-        window.history.pushState({ ...(window.history.state || {}), [PRODUCT_PAGE_HISTORY_KEY]: true }, document.title, nextPath);
+        window.history.pushState({ ...(window.history.state || {}), [PRODUCT_PAGE_HISTORY_KEY]: true, [PRODUCT_DEPTH_HISTORY_KEY]: 1 }, document.title, nextPath);
         setPathname(nextPath);
       }
     }
@@ -4650,13 +4656,35 @@ export default function App() {
   const browseCatalogFromModal = () => {
     setShowCartSummary(false);
     setShowFavoritesPanel(false);
-    if (typeof document === "undefined") return;
-    document.getElementById("coleccion")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (typeof window === "undefined") return;
+    if (window.location.pathname !== "/") {
+      window.history.replaceState({}, document.title, "/");
+      setPathname("/");
+    }
+    // The page is still scroll-locked by the closing window on this frame.
+    window.setTimeout(() => {
+      document.getElementById("coleccion")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
   };
 
   const scrollToSection = (sectionId) => {
     if (typeof document === "undefined") return;
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const scroll = () => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // These sections only exist on the home page.
+    if (!LEGAL_ROUTE_TO_TAB[window.location.pathname]) {
+      scroll();
+      return;
+    }
+    window.history.pushState({ adriegoNavigation: true }, document.title, "/");
+    setPathname("/");
+    window.setTimeout(scroll, 60);
+  };
+
+  const handlePolicyPageAnchor = (event) => {
+    const anchor = event.target.closest?.('a[href^="#"]');
+    if (!anchor || anchor.hash === "#legal-content") return;
+    event.preventDefault();
+    scrollToSection(anchor.hash.slice(1));
   };
 
   const addToCart = (product, animationMeta = null, selectionOverride = null) => {
@@ -4856,15 +4884,15 @@ export default function App() {
 
     if (item.quantity + delta <= 0) {
       const confirmed = await requestDestructiveConfirmation({
-        title: "¿Eliminar prenda?",
-        description: `¿Estás seguro de que deseas quitar "${item.name}" (${item.color} - ${item.size}) de tu carrito?`,
-        confirmLabel: "Eliminar",
+        title: "¿Quitar esta prenda?",
+        description: `${item.name}, ${item.color}, talla\u00a0${item.size}.`,
+        confirmLabel: "Quitar",
         cancelLabel: "Conservar",
         confirmTone: "danger",
       });
       if (!confirmed) return;
       setCart((previous) => previous.filter((entry) => entry.key !== key));
-      showToastMessage("Prenda eliminada del carrito.", "info");
+      showToastMessage("Prenda quitada del carrito.", "success");
       return;
     }
 
@@ -4891,16 +4919,16 @@ export default function App() {
     if (!item) return;
 
     const confirmed = await requestDestructiveConfirmation({
-      title: "¿Eliminar prenda?",
-      description: `¿Estás seguro de que deseas quitar "${item.name}" (${item.color} - ${item.size}) de tu carrito?`,
-      confirmLabel: "Eliminar",
+      title: "¿Quitar esta prenda?",
+      description: `${item.name}, ${item.color}, talla\u00a0${item.size}.`,
+      confirmLabel: "Quitar",
       cancelLabel: "Conservar",
       confirmTone: "danger",
     });
     if (!confirmed) return;
 
     setCart((previous) => previous.filter((entry) => entry.key !== key));
-    showToastMessage("Prenda eliminada del carrito.", "info");
+    showToastMessage("Prenda quitada del carrito.", "success");
   };
 
   const handleAuthFieldChange = (field, value) => {
@@ -5817,7 +5845,10 @@ export default function App() {
 
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
-      if (window.history && window.location.search) {
+      if (LEGAL_ROUTE_TO_TAB[window.location.pathname]) {
+        window.history.pushState({ adriegoNavigation: true }, document.title, "/");
+        setPathname("/");
+      } else if (window.history && window.location.search) {
         window.history.pushState(null, "", window.location.pathname);
       }
     }
@@ -6474,7 +6505,9 @@ export default function App() {
     const productSlug = slugify(product.slug || product.name || product.id || "");
     if (productSlug && typeof window !== "undefined") {
       const nextPath = `/producto/${encodeURIComponent(productSlug)}`;
-      window.history.pushState({ [PRODUCT_PAGE_HISTORY_KEY]: true }, document.title, nextPath);
+      // Back shows the previous product; closing leaves the whole chain at once.
+      const depth = window.location.pathname.startsWith("/producto/") ? (Number(window.history.state?.[PRODUCT_DEPTH_HISTORY_KEY]) || 1) + 1 : 1;
+      window.history.pushState({ [PRODUCT_PAGE_HISTORY_KEY]: true, [PRODUCT_DEPTH_HISTORY_KEY]: depth }, document.title, nextPath);
       setPathname(nextPath);
     }
     openProductDetail(product, null, { source: "product_recommendation", syncRoute: false });
@@ -8800,7 +8833,7 @@ export default function App() {
       onMenu={() => { if (selectedProduct) closeProductModal(); setShowMobileNav(previous => !previous); }}
       onBack={() => {
         if (typeof window !== "undefined" && window.history.state?.[PRODUCT_PAGE_HISTORY_KEY]) {
-          window.history.back();
+          leaveHistoryEntries(window.history.state[PRODUCT_DEPTH_HISTORY_KEY]);
           return;
         }
         closeProductModal({ returnToCart: true });
@@ -8827,6 +8860,21 @@ export default function App() {
     }
     setPathname("/");
   };
+
+  const legalPage = legalRouteTab ? (
+    <ErrorBoundary onReset={closeLegalDocument}>
+      <Suspense fallback={<main id="legal-content" className="legal-page container" style={{ minHeight: "80vh" }} aria-busy="true" />}>
+        <LegalPage
+          tab={legalRouteTab}
+          onTabChange={openLegalDocument}
+          onBack={closeLegalDocument}
+          onOpenOrders={openOrdersPage}
+          brandName={storeSettings.brandName || "Adriego Store"}
+          contactSettings={publicContactSettings}
+        />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
 
   if (normalizedPathname === "/error-preview") {
     return (
@@ -8857,11 +8905,12 @@ export default function App() {
             <ProductModal
               distinctiveLabels={distinctiveLabels}
               mobileHeader={mobileStoreHeader}
-              interactionSuspended={showUserAuth || showProfileModal || showProfileQuickMenu || legalModalState.open}
+              interactionSuspended={showUserAuth || showProfileModal || showProfileQuickMenu}
               product={projectCartStock(selectedProduct, cartStockSnapshot)}
               selection={selectedProduct ? selections[selectedProduct.id] : null}
               recommendations={recommendedProducts.slice(0, 4)}
               onOpenRecommendation={openRecommendedProduct}
+              onOpenLegal={openLegalDocument}
               contactSettings={publicContactSettings}
               onClose={() => closeProductModal({ returnToCart: true })}
               onChange={handleSelection}
@@ -9003,7 +9052,6 @@ export default function App() {
               onFieldChange={handleAuthFieldChange}
               onTogglePasswordVisibility={() => setAuthPasswordVisible((previous) => !previous)}
               onSubmit={handleUserAuthSubmit}
-              onOpenLegal={(tab) => openLegalDocument(tab || "terms")}
             />
           )}
 
@@ -9074,21 +9122,6 @@ export default function App() {
               searchValue={userOrderSearch}
               onCopyOrderCode={handleCopyOrderCode}
               onOpenOrderWhatsApp={handleOpenOrderWhatsApp}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-
-      {legalModalState.open && (
-        <ErrorBoundary onReset={closeLegalDocument}>
-          <Suspense fallback={null}>
-            <LegalModal
-              open={legalModalState.open}
-              tab={legalModalState.tab}
-              onTabChange={(tab) => openLegalDocument(tab, { replace: true })}
-              onClose={closeLegalDocument}
-              brandName={storeSettings.brandName || "Adriego Store"}
-              contactSettings={publicContactSettings}
             />
           </Suspense>
         </ErrorBoundary>
@@ -9353,13 +9386,13 @@ export default function App() {
         cartOpen={showCartSummary}
         durationMs={TOAST_DURATION_MS}
       />
-      <div className="storefront-shell" aria-hidden={adminWorkspaceActive ? "true" : undefined} inert={adminWorkspaceActive ? true : undefined}>
+      <div className="storefront-shell" onClickCapture={legalRouteTab ? handlePolicyPageAnchor : undefined} aria-hidden={adminWorkspaceActive ? "true" : undefined} inert={adminWorkspaceActive ? true : undefined}>
 
-      {maintenanceActive ? (
+      {maintenanceActive && legalPage ? legalPage : maintenanceActive ? (
         <MaintenancePage settings={storeSettings.maintenanceSettings} brandName={storeSettings.brandName} whatsappUrl={publicContactSettings.whatsappLink} onOpenOrders={openOrdersPage} onOpenLegal={openLegalDocument} />
       ) : (<>
       {isAdmin && storeSettings.maintenanceSettings.enabled && <aside className="maintenance-admin-banner" role="status">Mantenimiento activo para clientes. Estás viendo la tienda como administrador.</aside>}
-      <a className="skip-link" href="#main-content">Saltar al catálogo</a>
+      <a className="skip-link" href={legalPage ? "#legal-content" : "#main-content"}>{legalPage ? "Saltar al contenido" : "Saltar al catálogo"}</a>
 
       <header className="topbar">
         <div className="container nav">
@@ -9583,7 +9616,7 @@ export default function App() {
       <nav className="mobile-bottom-nav" aria-label="Navegación rápida móvil">
         <button
           type="button"
-          className={`mobile-bottom-item ${mobileQuickActive === "inicio" ? "active" : ""}`}
+          className={`mobile-bottom-item ${!legalRouteTab && mobileQuickActive === "inicio" ? "active" : ""}`}
           onClick={() => {
             setShowMobileNav(false);
             setActiveMobileSection("inicio");
@@ -9596,7 +9629,7 @@ export default function App() {
         </button>
         <button
           type="button"
-          className={`mobile-bottom-item ${mobileQuickActive === "catalogo" ? "active" : ""}`}
+          className={`mobile-bottom-item ${!legalRouteTab && mobileQuickActive === "catalogo" ? "active" : ""}`}
           onClick={() => {
             setShowMobileNav(false);
             setActiveMobileSection("catalogo");
@@ -9634,6 +9667,8 @@ export default function App() {
         </button>
       </nav>
 
+      {legalPage}
+      <div className="storefront-home" hidden={Boolean(legalPage)}>
       <section id="inicio" className="hero" onFocusCapture={() => setHeroHasFocus(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHeroHasFocus(false); }}>
         <div className="container hero-grid hero-shell">
           <div className="hero-copy-panel">
@@ -9916,93 +9951,52 @@ export default function App() {
       </main>
 
       {recentlyViewedProducts.length > 0 && (
-        <section
-          className="haute-viewed-section section-shell"
-          aria-labelledby="recently-viewed-title"
-        >
+        <section className="viewed-section section-shell" aria-labelledby="recently-viewed-title">
           <div className="container">
-            <div className="haute-viewed-header">
-              <h2 id="recently-viewed-title" className="haute-viewed-heading">
-                Visto recientemente
-              </h2>
-              <button
-                type="button"
-                className="haute-viewed-clear-btn"
-                onClick={handleClearRecentlyViewed}
-                aria-label="Limpiar historial de productos vistos recientemente"
-              >
-                <Trash2 size={13} />
-                <span>Limpiar historial</span>
+            <div className="viewed-header">
+              <h2 id="recently-viewed-title">Visto recientemente</h2>
+              <button type="button" className="viewed-clear" onClick={handleClearRecentlyViewed} aria-label="Limpiar historial de productos vistos recientemente">
+                Limpiar historial
               </button>
             </div>
-
-            <div className="haute-viewed-rail" role="region" aria-label="Prendas vistas recientemente">
-              {recentlyViewedProducts.map((product, index) => {
-                const currentImage = getCurrentImageForProduct(product, selections[product.id]?.color);
-                const effectivePrice = product.offerEnabled && product.offerPrice ? product.offerPrice : product.price;
-                const hasDiscount = product.offerEnabled && product.offerPrice && product.offerPrice < product.price;
-                const discountVal = hasDiscount ? discountPercent(product.price, product.offerPrice) : 0;
-                const itemCode = `#${String(index + 1).padStart(2, "0")}`;
-
-                return (
-                  <article
-                    key={product.id}
-                    className="haute-glass-card"
-                  >
-                    <button
-                      type="button"
-                      className="haute-glass-card-trigger"
-                      onClick={() => openProductDetail(product, null, { source: "recently_viewed" })}
-                      aria-label={`Ver prenda ${product.name}`}
-                    >
-                      <div className="haute-glass-img-wrap">
-                        <img
-                          src={currentImage}
-                          alt={product.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="haute-glass-img"
-                          onError={(event) => {
-                            if (event.currentTarget.src !== FALLBACK_IMAGE) event.currentTarget.src = FALLBACK_IMAGE;
-                          }}
-                        />
-                        <div className="haute-glass-overlay-gradient" />
-                        
-                        <div className="haute-glass-top-badge">
-                          {hasDiscount ? (
-                            <span className="haute-pill-discount">-{discountVal}%</span>
-                          ) : product.newArrival && distinctiveLabels.newArrival ? (
-                            <span className="haute-pill-new">Nuevo</span>
-                          ) : (
-                            <span className="haute-pill-code">{itemCode}</span>
-                          )}
-                        </div>
-
-                        {/* Floating Frosted Glass Lens */}
-                        <div className="haute-glass-lens">
-                          <span className="haute-lens-price">
-                            {currency(effectivePrice)}
-                            {hasDiscount && (
-                              <span className="haute-lens-old-price">{currency(product.price)}</span>
-                            )}
-                          </span>
-                          <span className="haute-lens-title" title={product.name}>
-                            {product.name}
-                          </span>
-                          <span className="haute-lens-cta">
-                            Ver prenda <ArrowUpRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  </article>
-                );
-              })}
+            <div className="viewed-rail" role="region" aria-label="Prendas vistas recientemente">
+              {recentlyViewedProducts.map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  className="viewed-card"
+                  onClick={() => openProductDetail(product, null, { source: "recently_viewed" })}
+                >
+                  <span className="viewed-photo">
+                    <img
+                      src={getCurrentImageForProduct(product, selections[product.id]?.color)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      onError={(event) => {
+                        if (event.currentTarget.src !== FALLBACK_IMAGE) event.currentTarget.src = FALLBACK_IMAGE;
+                      }}
+                    />
+                  </span>
+                  <span className="viewed-name">{product.name}</span>
+                  <span className="viewed-price">
+                    <strong>{currency(product.price)}</strong>
+                    {product.oldPrice > product.price ? <del>{currency(product.oldPrice)}</del> : null}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </section>
       )}
+      </div>
 
+      {/* The policies have their own help and index: here the footer only closes the page. */}
+      {legalPage ? (
+        <footer className="footer-minimal container">
+          <p>© {new Date().getFullYear()} {storeSettings.brandName || "Adriego Store"}</p>
+        </footer>
+      ) : (
       <footer
         id="contacto"
         className="footer section-shell"
@@ -10083,43 +10077,12 @@ export default function App() {
             </button>
           </div>
 
-          <div className="footer-subbar" aria-label="Políticas y documentos legales">
-            <nav className="footer-legal-links">
-              <a
-                href="/legal/cambios"
-                className="footer-legal-btn"
-                onClick={(event) => { event.preventDefault(); openLegalDocument("exchanges"); }}
-              >
-                <span className="footer-legal-label-full">Política de Cambios</span>
-                <span className="footer-legal-label-compact">Cambios</span>
-              </a>
-              <span className="footer-legal-divider" aria-hidden="true">•</span>
-              <a
-                href="/legal/privacidad"
-                className="footer-legal-btn"
-                onClick={(event) => { event.preventDefault(); openLegalDocument("privacy"); }}
-              >
-                <span className="footer-legal-label-full">Privacidad de Datos</span>
-                <span className="footer-legal-label-compact">Privacidad</span>
-              </a>
-              <span className="footer-legal-divider" aria-hidden="true">•</span>
-              <a
-                href="/legal/terminos"
-                className="footer-legal-btn"
-                onClick={(event) => { event.preventDefault(); openLegalDocument("terms"); }}
-              >
-                <span className="footer-legal-label-full">Términos de Compra</span>
-                <span className="footer-legal-label-compact">Términos</span>
-              </a>
-              <span className="footer-legal-divider" aria-hidden="true">•</span>
-              <a
-                href="/legal/cookies"
-                className="footer-legal-btn"
-                onClick={(event) => { event.preventDefault(); openLegalDocument("cookies"); }}
-              >
-                <span className="footer-legal-label-full">Uso de Cookies</span>
-                <span className="footer-legal-label-compact">Cookies</span>
-              </a>
+          <div className="footer-subbar">
+            <nav className="footer-legal-links" aria-label="Políticas de la tienda">
+              <a href="/legal/cambios" className="footer-legal-btn" onClick={(event) => { event.preventDefault(); openLegalDocument("exchanges"); }}>Cambios</a>
+              <a href="/legal/terminos" className="footer-legal-btn" onClick={(event) => { event.preventDefault(); openLegalDocument("terms"); }}>Términos</a>
+              <a href="/legal/privacidad" className="footer-legal-btn" onClick={(event) => { event.preventDefault(); openLegalDocument("privacy"); }}>Privacidad</a>
+              <a href="/legal/cookies" className="footer-legal-btn" onClick={(event) => { event.preventDefault(); openLegalDocument("cookies"); }}>Cookies</a>
             </nav>
             <p className="footer-copyright">
               © {new Date().getFullYear()} {storeSettings.brandName || "Adriego Store"}. Todos los derechos reservados.
@@ -10127,6 +10090,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
       </>)}
       </div>
     </>
