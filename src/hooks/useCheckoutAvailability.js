@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CHECKING_AVAILABILITY, unverifiedAvailability } from "../domain/orders/cartAvailability.js";
 
-export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAvailabilityWarning, refreshKey }) {
+// How long a confirmed answer survives a moment without connection.
+const CONFIRMED_FOR_MS = 60000;
+const RETRY_MS = 4000;
+const MAX_RETRY_MS = 60000;
+
+export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAvailabilityWarning, refreshKey, intervalMs = 10000 }) {
   const signature = JSON.stringify(cart.map(({ id, color, size, quantity, price }) => [id, color, size, quantity, price]));
   const latest = useRef({ signature, cart, open, checker: onCheckAvailability, warning: onAvailabilityWarning });
   const generation = useRef(0);
@@ -10,10 +16,13 @@ export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAva
   }, [signature, cart, open, onCheckAvailability, onAvailabilityWarning]);
   const pending = useRef(null);
   const lastWarning = useRef("");
-  const [status, setStatus] = useState({ ok: false, message: "Comprobando disponibilidad…", signature: "" });
+  const confirmed = useRef({ signature: "", checker: null, until: 0 });
+  const [status, setStatus] = useState({ ...CHECKING_AVAILABILITY, signature: "" });
 
   const warn = useCallback((result, cartSignature) => {
     if (result.ok) { lastWarning.current = ""; return; }
+    // No answer is not news about the garment: the next try is already on its way.
+    if (result.unverified) return;
     const key = JSON.stringify([cartSignature, result.code, result.message]);
     if (lastWarning.current === key) return;
     lastWarning.current = key;
@@ -30,15 +39,28 @@ export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAva
       try {
         result = typeof onCheckAvailability === "function"
           ? await onCheckAvailability(snapshot.cart, { background, reserve })
-          : { ok: false, message: "No pudimos verificar la disponibilidad. No realices el pago todavía." };
+          : unverifiedAvailability();
       } catch {
-        result = { ok: false, message: "No hay conexión para verificar el stock. No realices el pago todavía." };
+        result = unverifiedAvailability();
       }
-      if (typeof navigator !== "undefined" && navigator.onLine === false) result = { ok: false, message: "Sin conexión: no realices el pago hasta verificar el stock." };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) result = unverifiedAvailability({ code: "OFFLINE", message: "Estás sin conexión." });
       if (generation.current !== requestGeneration || latest.current.signature !== snapshot.signature || latest.current.checker !== snapshot.checker || !latest.current.open) return { ok: false, message: "La comprobación cambió. Revisa el carrito y vuelve a continuar." };
+      const now = Date.now();
+      if (result.ok) {
+        const held = result.reservationId ? result.expiresAt - result.serverNow : 0;
+        confirmed.current = { signature: snapshot.signature, checker: snapshot.checker, until: now + (held > 0 ? held : CONFIRMED_FOR_MS) };
+      } else if (!result.unverified) {
+        confirmed.current.until = 0;
+      } else if (background && confirmed.current.signature === snapshot.signature && confirmed.current.checker === snapshot.checker && confirmed.current.until > now) {
+        // One lost request does not undo what the store confirmed moments ago.
+        return result;
+      }
       // Stock polling cannot lift a purchase limit, so it must not hide the notice.
       setStatus(previous => (background && result.ok && previous.code === "HOLD_LIMIT" && previous.signature === snapshot.signature) || previous.ok === result.ok && previous.message === result.message && previous.signature === snapshot.signature && previous.checker === snapshot.checker && JSON.stringify(previous.stock) === JSON.stringify(result.stock) && previous.expiresAt === result.expiresAt && previous.reservationId === result.reservationId
-        ? previous : { ...result, signature: snapshot.signature, checker: snapshot.checker });
+        ? previous : {
+          // Without an answer, a hold and its units still belong to the shopper.
+          ...(result.unverified && previous.signature === snapshot.signature && previous),
+          ...result, ...(!result.unverified && { receivedAt: now }), signature: snapshot.signature, checker: snapshot.checker });
       warn(result, snapshot.signature);
       return result;
     })();
@@ -66,18 +88,19 @@ export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAva
     if (!open || !cart.length) return undefined;
     let stopped = false;
     let timer;
+    let failures = 0;
     const refresh = async () => {
       window.clearTimeout(timer);
       if (document.hidden || stopped) return;
-      await check({ background: true });
+      const result = await check({ background: true });
+      failures = result.unverified ? failures + 1 : 0;
       window.clearTimeout(timer);
-      if (!stopped && !document.hidden) timer = window.setTimeout(refresh, 5000);
+      const delay = failures ? Math.min(MAX_RETRY_MS, Math.max(RETRY_MS * 2 ** (failures - 1), result.retryAfterMs || 0)) : intervalMs;
+      if (!stopped && !document.hidden) timer = window.setTimeout(refresh, delay);
     };
     const offline = () => {
       generation.current += 1;
-      const result = { ok: false, signature, checker: onCheckAvailability, code: "OFFLINE", message: "Sin conexión: no podemos verificar el stock. No realices el pago todavía." };
-      setStatus(result);
-      warn(result, signature);
+      setStatus(previous => ({ ...previous, ...unverifiedAvailability({ code: "OFFLINE", message: "Estás sin conexión." }), signature, checker: onCheckAvailability }));
     };
     window.addEventListener("offline", offline);
     window.addEventListener("online", refresh);
@@ -92,14 +115,17 @@ export function useCheckoutAvailability({ open, cart, onCheckAvailability, onAva
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [open, signature, cart.length, check, onCheckAvailability, warn, refreshKey]);
+  }, [open, signature, cart.length, check, onCheckAvailability, refreshKey, intervalMs]);
 
   const reportAvailabilityFailure = useCallback((result) => {
     const snapshot = latest.current;
     if (!snapshot.open || !snapshot.cart.length || result?.ok !== false) return;
     generation.current += 1;
+    confirmed.current.until = 0;
     setStatus({ ...result, signature: snapshot.signature, checker: snapshot.checker });
     warn(result, snapshot.signature);
   }, [warn]);
-  return { availability: status.signature === signature && status.checker === onCheckAvailability ? status : { ok: false, message: "Comprobando disponibilidad…" }, checkAvailability: check, reportAvailabilityFailure };
+  // A hold just confirmed stays on screen while the next step checks it again.
+  const current = status.signature === signature && (status.checker === onCheckAvailability || (status.ok && status.reservationId));
+  return { availability: current ? status : CHECKING_AVAILABILITY, checkAvailability: check, reportAvailabilityFailure };
 }

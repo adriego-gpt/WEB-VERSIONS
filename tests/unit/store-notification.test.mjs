@@ -49,13 +49,22 @@ test("notices use the free space of each screen", () => {
   const content = rect(75, 14, 1355, 75);
   // Store page: under the header, aligned with the cart icon.
   assert.deepEqual(getNotificationPlacement({ width: 1430, height: 900, header, content }), { top: 101, right: 75, width: 400, align: "end" });
-  assert.deepEqual(getNotificationPlacement({ width: 375, height: 812, header: rect(0, 0, 375, 77) }), { top: 85, left: 12, width: 351, align: "center" });
-  // Photos: lower part, above their page dots, and never under the bottom bar of the phone.
+  // Photos: lower part, above their page dots.
   assert.deepEqual(getNotificationPlacement({ width: 1430, height: 900, header, content, photo: rect(160, 70, 720, 830), photoOffset: 56 }), { bottom: 126, left: 176, width: 400, align: "start" });
   const phone = { width: 375, height: 812, header: rect(0, 0, 375, 77) };
-  assert.deepEqual(getNotificationPlacement({ ...phone, photo: rect(0, 64, 375, 649), photoOffset: 56 }), { bottom: 219, left: 12, width: 351, align: "center" });
-  assert.equal(getNotificationPlacement({ ...phone, photo: rect(0, 300, 375, 885) }).bottom, 90);
-  assert.equal(getNotificationPlacement({ ...phone, photo: rect(0, -400, 375, 185) }).top, 85);
+  // Phone: at the foot, in line with the bottom bar and above it. Never over the photo in the middle.
+  assert.deepEqual(getNotificationPlacement({ ...phone, nav: rect(8, 738, 367, 800), photo: rect(9, 95, 366, 388) }), { bottom: 82, left: 8, width: 359, align: "foot" });
+  assert.deepEqual(getNotificationPlacement({ ...phone, photo: rect(0, 64, 375, 649), photoOffset: 56 }), { bottom: "max(16px, env(safe-area-inset-bottom))", left: 12, width: 351, align: "foot" });
+  // Product page in two columns: under the button that was pressed, over the delivery lines.
+  const product = { width: 1161, height: 665, header, content, photo: rect(20, 33, 581, 632), photoOffset: 56, column: rect(581, 33, 1141, 632), note: rect(609, 528, 1103, 574) };
+  assert.deepEqual(getNotificationPlacement({ ...product, buy: rect(609, 452, 1103, 510) }), { top: 520, left: 605, width: 502, minHeight: 54, align: "inline" });
+  // Button out of sight, or no room below it: back to the photo.
+  assert.equal(getNotificationPlacement({ ...product, buy: rect(609, -40, 1103, 18) }).align, "start");
+  assert.equal(getNotificationPlacement({ ...product, buy: rect(609, 540, 1103, 598) }).align, "start");
+  // Phone with the button on screen: also right under it. Without room or out of sight, at the foot.
+  assert.deepEqual(getNotificationPlacement({ ...phone, buy: rect(0, 500, 375, 579), note: rect(16, 597, 359, 684) }), { top: 589, left: 12, width: 351, minHeight: 95, align: "inline" });
+  assert.deepEqual(getNotificationPlacement({ ...phone, buy: rect(0, 733, 375, 812) }), { bottom: 87, left: 12, width: 351, align: "foot" });
+  assert.equal(getNotificationPlacement({ ...phone, buy: rect(0, 1041, 375, 1120) }).align, "foot");
   // Bars: before the button and after the title when it fits.
   const cart = { bar: rect(0, 0, 1024, 768), barEnd: rect(929, 18, 973, 62), barTitle: rect(36, 23, 272, 58) };
   assert.deepEqual(getNotificationPlacement({ width: 1024, height: 768, ...cart }), { top: 14, right: 105, width: 400, align: "end" });

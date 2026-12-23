@@ -1,4 +1,21 @@
 import { getStockForVariant } from "../products/variants.js";
+import { isMaintenanceAvailability } from "../notifications/stock.js";
+
+export const CHECKING_AVAILABILITY = Object.freeze({ ok: false, checking: true, message: "Comprobando disponibilidad…" });
+
+/** The store could not ask. It says nothing about the stock, so it is never "sold out". */
+export function unverifiedAvailability({ code = "UNVERIFIED", message = "Aún no confirmamos tus prendas.", retryAfterMs = 0 } = {}) {
+  return { ok: false, unverified: true, code, message, retryAfterMs };
+}
+
+/** Separates "there was no answer" from "the store answered no". */
+export function isUnansweredRequest(result) {
+  if (result?.ok) return false;
+  if (!result) return true;
+  if (result.code || isMaintenanceAvailability(result)) return false;
+  const status = Number(result.status) || 0;
+  return status === 0 || status === 429 || status >= 500 || result.reason === "invalid-response";
+}
 
 /** Never silently discard a sold line or validate duplicate quantities separately. */
 export function checkCartAvailability(cart = [], products = []) {

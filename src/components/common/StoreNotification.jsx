@@ -21,15 +21,21 @@ export function StoreNotification({ notification, onDismiss, onOpenCart, cartOpe
     let screen = "";
     const place = () => {
       screen = getNotificationScreen();
-      setPlacement(measureNotificationPlacement());
+      const next = measureNotificationPlacement();
+      setPlacement((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
     };
     place();
-    // A panel may open or close while the notice is showing.
-    const watcher = window.setInterval(() => { if (getNotificationScreen() !== screen) place(); }, 200);
+    // A panel may open or close while the notice is showing, and the product
+    // page may still be finishing its entrance.
+    const watcher = window.setInterval(() => { if (screen === "product" || getNotificationScreen() !== screen) place(); }, 200);
+    // On the product page the notice follows its button when the column scrolls.
+    const follow = () => { if (screen === "product") place(); };
     window.addEventListener("resize", place);
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
     return () => {
       window.clearInterval(watcher);
       window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", follow, { capture: true });
     };
   }, [notification, cartOpen]);
 

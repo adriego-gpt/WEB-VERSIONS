@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   cart: "adriego-cart-v1",
   favorites: "adriego-favorites-v1",
   pendingWhatsAppConfirmation: "adriego-pending-whatsapp-confirmation-v1",
+  pendingOrder: "adriego-pending-order-v1",
   recentlyViewedProducts: "adriego-recently-viewed-products-v1",
   productTypes: "adriego-product-types-v2",
   filterTags: "adriego-filter-tags-v2",

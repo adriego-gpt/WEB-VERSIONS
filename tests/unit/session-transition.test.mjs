@@ -74,7 +74,7 @@ test("el carrito y favoritos guardados esperan al catálogo antes de depurarse",
   const appSource = await readFile(appUrl, "utf8");
   const reconciliationStart = appSource.indexOf("setCart((previous) => {", appSource.indexOf("if (!catalogReady) return;"));
   const publicCartFilterStart = appSource.indexOf("if (isAdmin || !catalogReady) return;", reconciliationStart);
-  const favoritesFilterStart = appSource.indexOf("if (isAdmin || !catalogReady) return;", publicCartFilterStart + 1);
+  const favoritesFilterStart = appSource.indexOf("if (isAdmin || !catalogLoaded) return;", publicCartFilterStart + 1);
 
   assert.ok(reconciliationStart >= 0, "debe esperar el catálogo antes de reconciliar el carrito local");
   assert.ok(publicCartFilterStart > reconciliationStart, "debe esperar el catálogo antes de filtrar el carrito público");
@@ -84,6 +84,6 @@ test("el carrito y favoritos guardados esperan al catálogo antes de depurarse",
 test("una sesión existente hidrata el usuario desde el servidor al recargar", async () => {
   const appSource = await readFile(appUrl, "utf8");
 
-  assert.match(appSource, /const result = await getUserSessionStatus\(\)/);
+  assert.match(appSource, /askUntilAnswered\(getUserSessionStatus, \{/);
   assert.match(appSource, /result\.ok && result\.authenticated && result\.user[\s\S]*?setCurrentUser\(result\.user\)/);
 });

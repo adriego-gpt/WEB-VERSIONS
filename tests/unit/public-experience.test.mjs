@@ -88,8 +88,8 @@ test("brand fonts are stable from first paint and never injected after load", as
   const fonts = await fs.readFile(new URL("../../src/fonts.css", import.meta.url), "utf8");
   assert.doesNotMatch(template + entry, /fonts\.(?:googleapis|gstatic)\.com|loadDeferredFonts|requestIdleCallback/);
   assert.match(entry, /import ['"]\.\/fonts\.css['"]/);
-  assert.match(fonts, /@font-face[\s\S]*font-family: "Manrope"[\s\S]*font-display: optional/);
-  assert.match(fonts, /@font-face[\s\S]*font-family: "Cormorant Garamond"[\s\S]*font-display: optional/);
+  assert.match(fonts, /@font-face[\s\S]*font-family: "Manrope"[\s\S]*font-display: block/);
+  assert.match(fonts, /@font-face[\s\S]*font-family: "Cormorant Garamond"[\s\S]*font-display: block/);
   assert.match(fonts, /\.woff2/);
 });
 
@@ -252,4 +252,16 @@ test("recovery replaces wrongly cached build files before reloading", async () =
     setTimeout,
   }));
   assert.deepEqual(calls, [["https://shop.test/assets/a.js", "reload"], "reload"]);
+});
+
+test("related products use the same round arrows as the main photo and hide them at each end", async () => {
+  const [arrows, css] = await Promise.all([
+    fs.readFile(new URL("../../src/components/products/RecommendationArrows.jsx", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../src/App.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(arrows, /aria-disabled=\{edges\.start\}/);
+  assert.match(arrows, /aria-disabled=\{edges\.end\}/);
+  assert.match(arrows, /if \(edges\.start && edges\.end\) return null;/);
+  assert.match(css, /\.product-modal-recommend-arrow \{[^}]*height: 44px;[^}]*border-radius: 50%;[^}]*background: #fff;/);
+  assert.match(css, /\.product-modal-recommend-arrow\[aria-disabled="true"\] \{\s*opacity: 0;/);
 });

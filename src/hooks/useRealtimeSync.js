@@ -27,13 +27,17 @@ export function useRealtimeSync({
     let inFlight = false;
     let inFlightForce = false;
     let forceQueued = false;
+    let failures = 0;
+    let retryAfterMs = 0;
 
     const scheduleNext = () => {
       if (cancelled) return;
       if (timerId) window.clearTimeout(timerId);
       const isVisible = typeof document === "undefined" || document.visibilityState === "visible";
       if (!isVisible || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
-      const delayMs = shoppingActive ? 5000 : isAdmin ? 10000 : computePollingDelay("visible");
+      const usualMs = shoppingActive || isAdmin ? 10000 : computePollingDelay("visible");
+      // After a failure each wait is longer, so a busy server is not asked harder.
+      const delayMs = failures ? Math.max(usualMs, Math.min(60000, Math.max(retryAfterMs, 5000 * 2 ** failures))) : usualMs;
       timerId = window.setTimeout(() => {
         void pollRealtimeSync(Boolean(shoppingActive || isAdmin || currentUserId));
       }, delayMs);
@@ -61,6 +65,8 @@ export function useRealtimeSync({
         });
         if (cancelled) return;
         if (!result?.ok || !result.versions) {
+          failures += 1;
+          retryAfterMs = result?.retryAfterMs || 0;
           onStatusChange?.({
             state: result?.status === 0 ? "offline" : "error",
             updatedAt: new Date().toISOString(),
@@ -68,6 +74,7 @@ export function useRealtimeSync({
           });
           return;
         }
+        failures = 0;
 
         const { deferredCatalog } = await refreshSyncPartitions({
           result,

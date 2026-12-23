@@ -24,6 +24,7 @@ import { clampImagePan, zoomImageAtPoint } from "../../domain/products/imageZoom
 import { getOptimizedImageSource, getResponsiveImageSources, applyImageFallback } from "../../domain/products/imageSources.js";
 import { createFrameQueue } from "../../utils/frameQueue.js";
 import { PurchaseConditions } from "./PurchaseConditions.jsx";
+import { RecommendationArrows } from "./RecommendationArrows.jsx";
 import { preserveCartSelection } from "../../domain/orders/cartEditing.js";
 import whatsappIconUrl from "../../assets/social/whatsapp.svg";
 import instagramIconUrl from "../../assets/social/instagram.svg";
@@ -447,13 +448,6 @@ export function ProductModal({
     };
   }, [imagePreviewOpen]);
 
-  const scrollRecommendations = (direction) => {
-    recommendationTrackRef.current?.scrollBy({
-      left: direction * Math.max(180, recommendationTrackRef.current.clientWidth * 0.72),
-      behavior: "smooth",
-    });
-  };
-
   const goToPreviousImage = () => {
     if (!hasMultipleImages) return;
     setImageIndex((previous) => (previous - 1 + currentImages.length) % currentImages.length);
@@ -838,16 +832,9 @@ export function ProductModal({
                     <p className="product-modal-related-eyebrow">Para seguir explorando</p>
                     <h4 id="product-related-title">También te puede gustar</h4>
                   </div>
-                  <div className="product-modal-recommend-controls" role="group" aria-label="Mover recomendaciones">
-                    <button type="button" className="product-modal-recommend-arrow" onClick={() => scrollRecommendations(-1)} aria-label="Recomendaciones anteriores">
-                      <ChevronLeft size={17} />
-                    </button>
-                    <button type="button" className="product-modal-recommend-arrow" onClick={() => scrollRecommendations(1)} aria-label="Más recomendaciones">
-                      <ChevronRight size={17} />
-                    </button>
-                  </div>
                 </div>
                 <div className="product-modal-related-carousel">
+                  <RecommendationArrows trackRef={recommendationTrackRef} contentKey={recommendations.map((item) => item.id).join()} />
                   <div ref={recommendationTrackRef} className="product-modal-recommend-grid">
                     {recommendations.map((recommendedProduct) => {
                       const recommendedSelection = getSelectionForColor(recommendedProduct, null);

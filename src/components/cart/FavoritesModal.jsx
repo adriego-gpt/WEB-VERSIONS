@@ -11,6 +11,7 @@ export function FavoritesModal({
   onClose,
   favorites,
   products,
+  loadState = "ready",
   onOpenProduct,
   onToggleFavorite,
   onBrowseCatalog,
@@ -47,10 +48,10 @@ export function FavoritesModal({
           <div className="sheet-header">
             <div>
               <p className="muted" style={{ margin: 0, textTransform: "uppercase", letterSpacing: ".25em", fontSize: 11, fontWeight: 600 }}>
-                Wishlist
+                Favoritos
               </p>
               <h3 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                Prendas guardadas ({favoriteProducts.length})
+                Prendas guardadas ({loadState === "ready" ? favoriteProducts.length : favorites.length})
               </h3>
             </div>
             <button type="button" onClick={onClose} className="icon-btn" aria-label="Cerrar favoritos">
@@ -59,7 +60,11 @@ export function FavoritesModal({
           </div>
 
           <div className="sheet-body favorites-modal-body">
-            {favoriteProducts.length === 0 ? (
+            {favoriteProducts.length === 0 && favorites.length > 0 && loadState !== "ready" ? (
+              <p className="favorites-pending" role="status">
+                {loadState === "loading" ? "Cargando tus prendas guardadas…" : "No hay conexión con la tienda. Tus prendas siguen guardadas y aparecerán en cuanto vuelva."}
+              </p>
+            ) : favoriteProducts.length === 0 ? (
               <EmotionalEmptyState
                 icon={Heart}
                 title="Aún no guardas favoritos"

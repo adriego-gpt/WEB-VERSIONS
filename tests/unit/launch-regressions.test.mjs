@@ -41,10 +41,10 @@ test("request timeout still applies when caller supplies an abort signal", async
   try {
     const caller = new AbortController();
     const result = await requestJson("/api/test", { signal: caller.signal, timeoutMs: 1000 });
-    assert.equal(result.message, "request-timeout");
+    assert.equal(result.reason, "request-timeout");
     const cancelled = requestJson("/api/test", { signal: caller.signal });
     caller.abort();
-    assert.equal((await cancelled).message, "request-cancelled");
+    assert.equal((await cancelled).reason, "request-cancelled");
   } finally { globalThis.fetch = original; }
 });
 
@@ -60,7 +60,7 @@ test("mutation deadline includes stalled CSRF bootstrap and prevents sending a l
   };
   try {
     const result = await freshClient("/api/save", { method: "POST", body: "{}", timeoutMs: 1000 });
-    assert.equal(result.message, "request-timeout");
+    assert.equal(result.reason, "request-timeout");
     assert.equal(mutations, 0);
   } finally {
     finishBootstrap?.(Response.json({ token: "mock-csrf-token" }));

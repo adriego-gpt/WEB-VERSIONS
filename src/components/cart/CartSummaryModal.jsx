@@ -58,6 +58,9 @@ import {
 } from "../../domain/orders/shippingSettings";
 import { ImageLightbox } from "../ui/ImageLightbox";
 import { useCheckoutAvailability } from "../../hooks/useCheckoutAvailability";
+import { describeCartProblem } from "../../domain/orders/cartProblem";
+import { retryBriefly } from "../../domain/sync/askUntilAnswered.js";
+import { CartNotice } from "./CartNotice";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { validateCheckoutDelivery } from "../../domain/orders/deliveryValidation.js";
 import { CHECKOUT_HISTORY_KEY, readCheckoutHistoryStep, readCheckoutHistoryDepth, checkoutStepUrl } from "../../domain/orders/checkoutHistory.js";
@@ -97,6 +100,7 @@ export function CartSummaryModal({
   couponBusy = false,
   checkoutBusy = false,
   onCheckAvailability,
+  catalogLoaded = true,
   onBrowseCatalog,
   currentUser,
   savedAddresses = [],
@@ -149,8 +153,11 @@ export function CartSummaryModal({
   }, []);
   useEffect(() => () => attentionAnimationRef.current?.cancel(), []);
   const { availability, checkAvailability: runAvailabilityCheck, reportAvailabilityFailure } = useCheckoutAvailability({ open, cart, onCheckAvailability: checkForStep, refreshKey: products });
+  // True after pressing a button that got no answer, until the store answers.
+  const [pressedWithoutAnswer, setPressedWithoutAnswer] = useState(false);
   const checkAvailability = async (options) => {
-    const result = await runAvailabilityCheck(options);
+    const result = await retryBriefly(() => runAvailabilityCheck(options));
+    setPressedWithoutAnswer(Boolean(result.unverified));
     if (!result.ok) window.requestAnimationFrame(() => drawAttentionToStock(true));
     return result;
   };
@@ -163,11 +170,12 @@ export function CartSummaryModal({
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [availability.expiresAt, availability.serverNow]);
-  const reservationValid = availability.ok && Boolean(availability.reservationId) && reservationRemaining > 0;
+  // A lost request does not end a hold: the store keeps the units until its deadline.
+  const reservationValid = (availability.ok || Boolean(availability.unverified)) && Boolean(availability.reservationId) && reservationRemaining > 0;
   const effectiveProducts = useMemo(() => products.map(product => projectCartStock(product, {
     stock: availability.stock,
-    stockDeadline: Date.now() + Math.max(0, (availability.stockExpiresAt || availability.expiresAt || 0) - (availability.serverNow || Date.now())),
-  })), [products, availability.stock, availability.stockExpiresAt, availability.expiresAt, availability.serverNow]);
+    stockDeadline: (availability.receivedAt || 0) + Math.max(0, (availability.stockExpiresAt || availability.expiresAt || 0) - (availability.serverNow || 0)),
+  })), [products, availability.stock, availability.stockExpiresAt, availability.expiresAt, availability.serverNow, availability.receivedAt]);
   const changeCheckoutStep = (step) => {
     if (typeof window !== "undefined" && window.location.pathname === "/carrito") {
       window.history.pushState({ ...(window.history.state || {}), [CHECKOUT_HISTORY_KEY]: step, adriegoCheckoutDepth: readCheckoutHistoryDepth(window.history.state) + 1 }, document.title, checkoutStepUrl(window.location.href, step));
@@ -365,18 +373,29 @@ export function CartSummaryModal({
   };
 
   const unavailableCartItems = useMemo(() => {
-    return (cart || []).filter((item) => {
+    // Before the catalog arrives nothing is known about the stock, so nothing is sold out.
+    if (!catalogLoaded) return [];
+    return (cart || []).map((item) => {
       const productRecord = effectiveProducts.find((product) => String(product.id) === String(item.id));
-      if (!productRecord || productRecord.isPublic === false) return true;
-      const availableStock = getStockForVariant(productRecord, item.color, item.size);
-      return availableStock <= 0 || item.quantity > availableStock;
-    });
-  }, [cart, effectiveProducts]);
+      const available = productRecord && productRecord.isPublic !== false ? getStockForVariant(productRecord, item.color, item.size) : 0;
+      return { ...item, available };
+    }).filter((item) => item.available <= 0 || item.quantity > item.available);
+  }, [cart, effectiveProducts, catalogLoaded]);
 
   const hasUnavailableItems = unavailableCartItems.length > 0;
-  const checkingStock = availability.message === "Comprobando disponibilidad…";
-  const stockBlocked = cart.length > 0 && !checkingStock && (!availability.ok || hasUnavailableItems);
-  const stockAttentionKey = stockBlocked ? JSON.stringify([checkoutStep, availability.message, unavailableCartItems.map(item => item.key)]) : "";
+  const cartProblem = cart.length > 0 ? describeCartProblem({ availability, unavailable: unavailableCartItems }) : null;
+  // Next to the button, because the notice above can be out of sight on a phone.
+  const actionError = checkoutFormError || (pressedWithoutAnswer && !availability.ok
+    ? isPaymentStep ? "No hay conexión con la tienda. Tu pedido todavía no se envió; vuelve a tocar el botón en un momento." : "No hay conexión con la tienda. Vuelve a tocar el botón en un momento."
+    : "");
+  const stockBlocked = Boolean(cartProblem);
+  // Only real news about the garments may move the page; a lost request may not.
+  const stockAttentionKey = cartProblem?.tone === "blocked" ? JSON.stringify([checkoutStep, cartProblem.text]) : "";
+  const retryAvailability = async () => {
+    if (availabilityBusy) return;
+    setAvailabilityBusy(true);
+    try { await checkAvailability({ reserve: isPaymentStep && !reservationValid }); } finally { setAvailabilityBusy(false); }
+  };
   useEffect(() => {
     if (!open || !stockAttentionKey) { lastStockAttentionRef.current = ""; return; }
     if (lastStockAttentionRef.current === stockAttentionKey) return;
@@ -500,6 +519,7 @@ export function CartSummaryModal({
       },
     });
     if (submitted?.ok === false) {
+      setPressedWithoutAnswer(Boolean(submitted.unverified));
       reportAvailabilityFailure(submitted);
       window.requestAnimationFrame(() => drawAttentionToStock(true));
     }
@@ -600,20 +620,13 @@ export function CartSummaryModal({
 
           <div className={`cart-fullscreen-content ${isCheckoutStep ? "is-confirm-step" : ""}`}>
             <div className={`sheet-body cart-fullscreen-list ${isCheckoutStep ? "is-confirm-step" : ""}`}>
-              {cart.length > 0 && freeShippingProgress.eligible && (
+              {cart.length > 0 && catalogLoaded && freeShippingProgress.eligible && (
                 <div className={`free-shipping-progress-banner ${freeShippingProgress.isFree ? "is-unlocked" : ""}`}>
-                  <div className="free-shipping-progress-head">
-                    <span className="free-shipping-icon">
-                      <Truck size={15} />
-                    </span>
-                    <span className="free-shipping-text">
-                      {freeShippingProgress.isFree ? (
-                        <strong>Tu pedido tiene envío gratis</strong>
-                      ) : (
-                        <span>Te faltan <strong>{currency(freeShippingProgress.remaining)}</strong> para tener <strong>Envío GRATIS</strong></span>
-                      )}
-                    </span>
-                  </div>
+                  <p className="free-shipping-text">
+                    {freeShippingProgress.isFree
+                      ? <strong>Tu pedido tiene envío gratis</strong>
+                      : <>Llevas <strong>{currency(subtotal)}</strong> de {currency(freeShippingProgress.threshold)} para tu envío gratis</>}
+                  </p>
                   <div className="free-shipping-progress-track">
                     <div
                       className="free-shipping-progress-fill"
@@ -634,27 +647,28 @@ export function CartSummaryModal({
               ) : (
                 <>
                 {stockBlocked && (!isCheckoutStep || needsAccountChoice) && (
-                  <div className="cart-stock-warning-banner" role="alert" ref={stockNoticeRef} tabIndex={-1}>
-                    <AlertCircle size={18} aria-hidden="true" />
-                    <div>
-                      <strong>No continúes al pago todavía</strong>
-                      <p>{!availability.ok ? availability.message : "Una talla ya no está disponible o cambió su stock. Disminuye la cantidad, edita la talla o retira la prenda marcada para continuar."}</p>
-                      <button type="button" className="link-btn" onClick={() => { void checkAvailability(); }}>Revisar disponibilidad</button>
-                    </div>
-                  </div>
+                  <CartNotice
+                    tone={cartProblem.tone}
+                    noticeRef={stockNoticeRef}
+                    busy={availabilityBusy}
+                    actionLabel={cartProblem.removeKey ? "Quitar" : cartProblem.retry ? "Reintentar" : ""}
+                    onAction={() => { if (cartProblem.removeKey) onRemoveItem(cartProblem.removeKey); else void retryAvailability(); }}
+                  >
+                    {cartProblem.text}
+                  </CartNotice>
                 )}
                 {(cart || []).map((item) => {
                   const productRecord = effectiveProducts.find((product) => String(product.id) === String(item.id));
                   const availableStock = productRecord ? getStockForVariant(productRecord, item.color, item.size) : 0;
-                  const isOutOfStock = availableStock <= 0 || !productRecord || productRecord.isPublic === false;
-                  const isOverStock = !isOutOfStock && item.quantity > availableStock;
+                  const isOutOfStock = catalogLoaded && (availableStock <= 0 || !productRecord || productRecord.isPublic === false);
+                  const isOverStock = catalogLoaded && !isOutOfStock && item.quantity > availableStock;
                   const stockStatus = getStockStatus(availableStock);
                   return (
                     <Motion.div key={item.key} layout className={`cart-item sheet-product-card cart-line-item ${isOutOfStock ? "is-out-of-stock" : ""}`}>
                       <div className="cart-line-layout">
                         <button type="button" disabled={checkoutBusy} onClick={() => onOpenItem(item)} className="sheet-thumb-button cart-line-thumb-btn" aria-label={`Ver ${item.name}`}>
                           <img
-                            src={item.image}
+                            src={item.image || FALLBACK_IMAGE}
                             alt={item.name}
                             className="sheet-product-thumb cart-line-thumb"
                             loading="eager"
@@ -680,7 +694,7 @@ export function CartSummaryModal({
                               <span className="stock-dot" aria-hidden="true" />
                               <span>Solo {availableStock} disponible{availableStock === 1 ? "" : "s"}</span>
                             </span>
-                          ) : stockStatus.tone !== "success" ? (
+                          ) : catalogLoaded && stockStatus.tone !== "success" && item.quantity < availableStock ? (
                             <span className={`stock-badge stock-badge-${stockStatus.tone} stock-badge-compact cart-line-stock-badge`}>
                               <span className="stock-dot" aria-hidden="true" />
                               <span>{stockStatus.label}</span>
@@ -734,9 +748,9 @@ export function CartSummaryModal({
                               <Plus size={14} />
                             </button>
                           </div>
-                          {!isOutOfStock && item.quantity >= Math.min(10, availableStock) && (
+                          {catalogLoaded && !isOutOfStock && !isOverStock && item.quantity >= Math.min(10, availableStock) && (
                             <p className="helper-text cart-line-qty-hint" role="status">
-                              {availableStock < 10 ? `Solo hay ${availableStock} disponibles` : "Máximo 10 por prenda"}
+                              {availableStock >= 10 ? "Máximo 10 por prenda" : availableStock === 1 ? "Es la última unidad" : `Solo hay ${availableStock} disponibles`}
                             </p>
                           )}
                           <p className="sheet-product-price cart-line-price">{currency(item.price * item.quantity)}</p>
@@ -777,7 +791,7 @@ export function CartSummaryModal({
                       </button>
                     </div>
                     {!!couponState?.message && (
-                      <p className={`helper-text ${couponState?.ok ? "coupon-ok" : "coupon-error"}`} style={{ margin: 0 }}>
+                      <p className={`helper-text ${couponState?.ok ? "coupon-ok" : couponState?.pending ? "" : "coupon-error"}`} style={{ margin: 0 }}>
                         {couponState.message}
                       </p>
                     )}
@@ -1062,12 +1076,21 @@ export function CartSummaryModal({
                     </>
                   )}
 
-                  {(!availability.ok || hasUnavailableItems || (isPaymentStep && !reservationValid)) && <div className="checkout-availability-notice is-blocked" role="alert" ref={stockNoticeRef} tabIndex={-1}>
-                    <AlertCircle size={16} aria-hidden="true" />
-                    <div><strong>No realices el pago todavía</strong><p>{!availability.ok ? availability.message : hasUnavailableItems ? "Una prenda se agotó o cambió su stock. Ajusta el carrito antes de pagar." : "Tu reserva terminó. Revisa la disponibilidad antes de pagar."}</p>{!isPaymentStep && availability.code === "HOLD_LIMIT" && assistanceUrl && <p><a className="link-btn" href={assistanceUrl} target="_blank" rel="noopener noreferrer">Escribir a la tienda por WhatsApp</a></p>}{isPaymentStep && <p>Si ya transferiste, no vuelvas a pagar. Conserva tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">contacta a la tienda</a> : "contacta a la tienda"} para resolverlo.</p>}</div>
-                    {isPaymentStep && availability.reservationId && <span className="checkout-reservation-time" aria-live="off">{reservationRemaining > 0 ? `Reserva: ${Math.floor(reservationRemaining / 60)}:${String(reservationRemaining % 60).padStart(2, "0")}` : "Reserva vencida. No realices el pago."}</span>}
-                    {(!availability.ok || (isPaymentStep && !reservationValid)) && <button type="button" className="link-btn" onClick={() => { void checkAvailability({ reserve: isPaymentStep }); }}>{isPaymentStep ? "Revisar y reservar de nuevo" : "Reintentar"}</button>}
-                  </div>}
+                  {(cartProblem || (isPaymentStep && !reservationValid && !availability.checking)) && (
+                    <CartNotice
+                      tone={cartProblem?.tone || "blocked"}
+                      detailed={isPaymentStep && cartProblem?.tone !== "calm"}
+                      noticeRef={stockNoticeRef}
+                      busy={availabilityBusy}
+                      actionLabel={!cartProblem || cartProblem.retry ? (isPaymentStep && !reservationValid ? "Reservar de nuevo" : "Reintentar") : ""}
+                      onAction={() => { void retryAvailability(); }}
+                    >
+                      {isPaymentStep && cartProblem?.tone !== "calm" && <strong>No pagues todavía. </strong>}
+                      {cartProblem?.text || "Tu reserva de 5 minutos terminó."}
+                      {!isPaymentStep && availability.code === "HOLD_LIMIT" && assistanceUrl && <p><a className="link-btn" href={assistanceUrl} target="_blank" rel="noopener noreferrer">Escribir a la tienda por WhatsApp</a></p>}
+                      {isPaymentStep && cartProblem?.tone !== "calm" && <p>Si ya transferiste, no pagues otra vez: guarda tu comprobante y {assistanceUrl ? <a href={assistanceUrl} target="_blank" rel="noopener noreferrer">escribe a la tienda</a> : "escribe a la tienda"}.</p>}
+                    </CartNotice>
+                  )}
 
                   {isPaymentStep && reservationValid && !hasUnavailableItems && (
                     <p className="checkout-reservation-hint" aria-live="off">
@@ -1304,19 +1327,19 @@ export function CartSummaryModal({
                     </>
                   )}
 
-                  {checkoutFormError && (
+                  {actionError && (
                     <div className="checkout-form-notice" role="alert">
                       <AlertCircle size={16} aria-hidden="true" />
-                      <span>{checkoutFormError}</span>
+                      <span>{actionError}</span>
                     </div>
                   )}
                 </div>
               )}
 
-              {!isCheckoutStep && checkoutFormError && (
+              {!isCheckoutStep && actionError && (
                 <div className="checkout-form-notice" role="alert">
                   <AlertCircle size={16} aria-hidden="true" />
-                  <span>{checkoutFormError}</span>
+                  <span>{actionError}</span>
                 </div>
               )}
               <div className={`cart-checkout-cta ${isCheckoutStep ? "is-confirm-step" : ""}`}>

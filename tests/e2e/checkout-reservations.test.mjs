@@ -191,6 +191,22 @@ test("five-minute reservation protects payment and expires atomically", async t 
     assert.equal((await call({ cart, reservationId: reserved.payload.reservationId }, { action: "reservation-status", cookie })).statusCode, 503);
     assert.equal((await readStore()).orders.length, 0);
   });
+  await t.test("sending again an order whose answer was lost returns it and is not one more order", async () => {
+    await reset();
+    const cookie = guest();
+    const reserved = await call({ cart }, { action: "reserve", cookie });
+    const body = request(reserved.payload.reservationId);
+    const first = await call(body, { cookie });
+    assert.equal(first.statusCode, 200);
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const again = await call(body, { cookie });
+      assert.equal(again.statusCode, 200);
+      assert.equal(again.payload.order.id, first.payload.order.id);
+    }
+    assert.equal((await readStore()).orders.length, 1);
+    const stranger = await call(body, { cookie: guest() });
+    assert.equal(stranger.payload.code, "RESERVATION_EXPIRED", "another visitor never receives that order");
+  });
   await t.test("expiry never resurrects a removed or replaced variant", async () => {
     await reset();
     await call({ cart }, { action: "reserve" });

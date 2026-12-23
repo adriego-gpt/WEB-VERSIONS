@@ -9,7 +9,8 @@ test("stock notices keep one concise, actionable message", () => {
     message: "Clásica Fibra YD (Azul Marino / S) se agotó. No realices el pago; retírala del carrito para continuar.",
   });
   assert.equal(presentation.title, "Esta talla se agotó");
-  assert.equal(presentation.message, "Clásica Fibra YD (Azul Marino / S) se agotó.");
+  assert.equal(presentation.message, "Clásica Fibra YD (Azul Marino / S)");
+  assert.equal(presentation.sentence, "Clásica Fibra YD (Azul Marino / S) se agotó.");
   assert.match(presentation.key, /OUT_OF_STOCK/);
 });
 

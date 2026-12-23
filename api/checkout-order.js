@@ -4,7 +4,7 @@ import { handleCheckoutReservation } from "./_lib/checkoutReservationHandler.js"
 import { getReservedProducts, reservationCartKey, syncReservationDeadline } from "./_lib/checkoutReservations.js";
 import { checkHoldLimits, getHoldSource } from "./_lib/holdLimits.js";
 import { ensureGuestSession } from "./_lib/guestSession.js";
-import { bumpRealtimeMeta, updateStore } from "./_lib/store.js";
+import { bumpRealtimeMeta, readStore, updateStore } from "./_lib/store.js";
 import { ORDER_PAYMENT_TTL_MS } from "./_lib/orderExpiry.js";
 import { dispatchOrderNotifications } from "./_lib/notifications.js";
 import { toCustomerOrderResponse } from "./_lib/customerOrders.js";
@@ -344,8 +344,22 @@ export default async function handler(req, res) {
     return;
   }
 
+  const idempotencyKey = normalizeLine(body?.idempotencyKey || "").toLowerCase();
+  if (!UUID_PATTERN.test(idempotencyKey)) {
+    res.status(400).json({
+      ok: false,
+      code: "INVALID_IDEMPOTENCY_KEY",
+      message: "idempotencyKey debe ser un UUID válido.",
+    });
+    return;
+  }
+
   const guestSession = isGuest ? ensureGuestSession(req, res) : null;
-  if (isGuest) {
+  // Sending again an order that did arrive is not one more order.
+  const alreadyReceived = isGuest && ((await readStore()).orders || []).some((order) => (
+    String(order.customerId || "") === guestSession.sub && String(order.idempotencyKey || "").toLowerCase() === idempotencyKey
+  ));
+  if (isGuest && !alreadyReceived) {
     const guestLimit = await consumeRateLimit("checkout-guest-phone", guestPhone, 4, 60 * 60 * 1000, {
       endpoint: ENDPOINT_NAME,
       ip: requestIp,
@@ -355,15 +369,6 @@ export default async function handler(req, res) {
       res.status(429).json({ ok: false, message: "Has realizado varios pedidos recientemente. Escríbenos por WhatsApp si necesitas ayuda." });
       return;
     }
-  }
-  const idempotencyKey = normalizeLine(body?.idempotencyKey || "").toLowerCase();
-  if (!UUID_PATTERN.test(idempotencyKey)) {
-    res.status(400).json({
-      ok: false,
-      code: "INVALID_IDEMPOTENCY_KEY",
-      message: "idempotencyKey debe ser un UUID válido.",
-    });
-    return;
   }
   const couponCode = normalizeCode(body?.couponCode || "");
   const rawCart = Array.isArray(body?.cart) ? body.cart : [];

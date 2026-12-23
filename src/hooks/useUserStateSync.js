@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { isUnansweredRequest } from "../domain/orders/cartAvailability.js";
 import { syncUserAccountState } from "../services/userAccountService";
 
 /** Queues authenticated cart/favorite writes without allowing duplicate writes. */
@@ -88,9 +89,16 @@ export function useUserStateSync({
   const queueUserStateSync = useCallback((delayMs = 480) => {
     if (!currentUserId) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => {
-      void syncUserStateNow();
-    }, Math.max(120, Number(delayMs) || 480));
+    const generation = syncGenerationRef.current;
+    const save = async (nextDelay) => {
+      timerRef.current = null;
+      const result = await syncUserStateNow();
+      // A lost connection must not leave the account with an old cart: try again,
+      // unless a newer change is already queued or the session changed.
+      if (!isUnansweredRequest(result) || timerRef.current || generation !== syncGenerationRef.current) return;
+      timerRef.current = window.setTimeout(() => { void save(Math.min(60000, nextDelay * 2)); }, nextDelay);
+    };
+    timerRef.current = window.setTimeout(() => { void save(4000); }, Math.max(120, Number(delayMs) || 480));
   }, [currentUserId, syncUserStateNow]);
 
   const flushUserStateSync = useCallback(async () => {
@@ -102,6 +110,7 @@ export function useUserStateSync({
   }, [syncUserStateNow]);
 
   useEffect(() => () => {
+    syncGenerationRef.current += 1;
     if (timerRef.current) window.clearTimeout(timerRef.current);
   }, []);
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { CHECKING_AVAILABILITY, unverifiedAvailability } from "../../src/domain/orders/cartAvailability.js";
 
 // Execute the production hook, not a copy of its polling logic.
 function mount(checkAvailability) {
@@ -21,9 +22,9 @@ function mount(checkAvailability) {
   const window = { clearTimeout() {}, setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; }, addEventListener(name, fn) { listeners.set(name, fn); }, removeEventListener() {} };
   const document = { hidden: false, addEventListener() {}, removeEventListener() {} };
   const source = readFileSync(new URL("../../src/hooks/useCheckoutAvailability.js", import.meta.url), "utf8")
-    .replace(/^import .*?;\s*/s, "").replace("export function", "function");
-  const createHook = new Function("useCallback", "useEffect", "useLayoutEffect", "useRef", "useState", "window", "document", "navigator", `${source}; return useCheckoutAvailability;`);
-  const hook = createHook(fn => fn, fn => effects.push(fn), fn => fn(), useRef, useState, window, document, { onLine: true });
+    .replace(/^import .*?;\s*/gm, "").replace("export function", "function");
+  const createHook = new Function("useCallback", "useEffect", "useLayoutEffect", "useRef", "useState", "window", "document", "navigator", "CHECKING_AVAILABILITY", "unverifiedAvailability", `${source}; return useCheckoutAvailability;`);
+  const hook = createHook(fn => fn, fn => effects.push(fn), fn => fn(), useRef, useState, window, document, { onLine: true }, CHECKING_AVAILABILITY, unverifiedAvailability);
   const alerts = [];
   const props = { open: true, cart: [{ id: "p1", color: "Rojo", size: "M", quantity: 1, price: 25 }], onCheckAvailability: checkAvailability, onAvailabilityWarning: warning => alerts.push(warning) };
   const render = () => { cursor = 0; return hook(props); };
@@ -108,4 +109,60 @@ test("closing the cart prevents late responses from notifying or enabling checko
   resolve({ ok: false, message: "Se agotó" });
   await request;
   assert.equal(app.alerts.length, 0);
+});
+
+test("a request without answer is never announced as sold out, and the last confirmed answer stays", async () => {
+  const app = mount(async () => ({ ok: true, message: "Disponible" }));
+  await app.render().checkAvailability({ background: true });
+  assert.equal(app.render().availability.ok, true);
+  const lost = mount(() => Promise.reject(new Error("network")));
+  await lost.render().checkAvailability({ background: true });
+  assert.equal(lost.alerts.length, 0, "no answer is not news about the garment");
+  assert.equal(lost.render().availability.unverified, true);
+});
+
+test("one lost request keeps the purchase going; a real sold-out still stops it", async () => {
+  let answer = { ok: true, message: "Disponible" };
+  const app = mount(async () => answer);
+  await app.render().checkAvailability({ background: true });
+  answer = unverifiedAvailability();
+  await app.render().checkAvailability({ background: true });
+  assert.equal(app.render().availability.ok, true);
+  await app.render().checkAvailability();
+  assert.equal(app.render().availability.unverified, true, "pressing Continue does say that there was no answer");
+  answer = { ok: false, code: "OUT_OF_STOCK", message: "Prenda (Rojo / M) se agotó." };
+  await app.render().checkAvailability({ background: true });
+  assert.equal(app.render().availability.unverified, undefined);
+  assert.equal(app.alerts.length, 1);
+});
+
+test("a hold survives a lost request, with its deadline and its units", async () => {
+  let answer = { ok: true, reservationId: "hold", serverNow: 1000, expiresAt: 301000, stock: [{ id: "p1", color: "Rojo", size: "M", stock: 1 }], message: "Reservado" };
+  const app = mount(async () => answer);
+  await app.render().checkAvailability();
+  answer = unverifiedAvailability();
+  await app.render().checkAvailability();
+  const { availability } = app.render();
+  assert.equal(availability.ok, false);
+  assert.equal(availability.reservationId, "hold");
+  assert.equal(availability.expiresAt, 301000);
+  assert.equal(availability.stock[0].stock, 1);
+});
+
+test("without an answer each retry waits longer, and never less than the server asked", async () => {
+  let answer = unverifiedAvailability();
+  const app = mount(async () => answer);
+  app.render();
+  app.effects[1]();
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  const delays = [app.timers.at(-1).delay];
+  for (let i = 0; i < 2; i += 1) { app.timers.at(-1).fn(); await settle(); delays.push(app.timers.at(-1).delay); }
+  assert.deepEqual(delays, [4000, 8000, 16000]);
+  answer = unverifiedAvailability({ retryAfterMs: 45000 });
+  app.timers.at(-1).fn(); await settle();
+  assert.equal(app.timers.at(-1).delay, 45000);
+  answer = { ok: true, message: "Disponible" };
+  app.timers.at(-1).fn(); await settle();
+  assert.equal(app.timers.at(-1).delay, 10000);
 });

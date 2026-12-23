@@ -297,7 +297,8 @@ export default async function handler(req, res) {
       res.setHeader("Allow", "GET, HEAD");
       return res.status(405).json({ ok: false, message: "Method not allowed" });
     }
-    const rateLimit = await consumeRateLimit(isPublicRead ? "catalog-get-public-ip" : "catalog-get-ip", clientIp, 180, 10 * 60 * 1000, {
+    // Phone carriers put many shoppers behind one address, so public reads get more room.
+    const rateLimit = await consumeRateLimit(isPublicRead ? "catalog-get-public-ip" : "catalog-get-ip", clientIp, isPublicRead ? 900 : 180, 10 * 60 * 1000, {
       endpoint: ENDPOINT_NAME,
       ip: clientIp,
     });

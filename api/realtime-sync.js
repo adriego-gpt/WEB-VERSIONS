@@ -61,7 +61,8 @@ export default async function handler(req, res) {
   const isPublicStatus = action === "public-status";
 
   const clientIp = getClientIp(req);
-  const rateLimit = await consumeRateLimit(isPublicStatus ? "realtime-public-ip" : "realtime-sync-ip", clientIp, 240, 10 * 60 * 1000, {
+  // Phone carriers put many shoppers behind one address, so public reads get more room.
+  const rateLimit = await consumeRateLimit(isPublicStatus ? "realtime-public-ip" : "realtime-sync-ip", clientIp, isPublicStatus ? 1200 : 240, 10 * 60 * 1000, {
     endpoint: ENDPOINT_NAME,
     ip: clientIp,
   });

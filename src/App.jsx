@@ -103,7 +103,8 @@ import { useCatalogBootstrap } from "./hooks/useCatalogBootstrap";
 import { useRealtimeSync } from "./hooks/useRealtimeSync";
 import { useCheckoutAvailability } from "./hooks/useCheckoutAvailability";
 import { shouldApplyCatalogSnapshot } from "./domain/sync/syncCalculations.js";
-import { checkCartAvailability } from "./domain/orders/cartAvailability.js";
+import { checkCartAvailability, isUnansweredRequest, unverifiedAvailability } from "./domain/orders/cartAvailability.js";
+import { askUntilAnswered, retryBriefly } from "./domain/sync/askUntilAnswered.js";
 import { projectCartStock, preserveCartSelection } from "./domain/orders/cartEditing.js";
 import { getStockNotificationPresentation, isMaintenanceAvailability } from "./domain/notifications/stock.js";
 import { readCheckoutHistoryDepth } from "./domain/orders/checkoutHistory.js";
@@ -301,13 +302,17 @@ function isAdminRoute(path = "") {
   return /^\/admin(?:\/|$)/.test(String(path || ""));
 }
 
-function RouteNotFound({ onReturnHome }) {
+function RouteNotFound({
+  onReturnHome,
+  title = "No encontramos esa página",
+  message = "El enlace puede haber cambiado o la prenda ya no está disponible. Regresa al catálogo para seguir explorando.",
+}) {
   return (
     <main className="route-not-found">
       <section className="route-not-found-card" aria-labelledby="route-not-found-title">
-        <p className="eyebrow">ADRI[E]GO STORE</p>
-        <h1 id="route-not-found-title">No encontramos esa página</h1>
-        <p>El enlace puede haber cambiado o la prenda ya no está disponible. Regresa al catálogo para seguir explorando.</p>
+        <p className="eyebrow">ADRIEGO STORE</p>
+        <h1 id="route-not-found-title">{title}</h1>
+        <p>{message}</p>
         <button type="button" className="btn btn-primary" onClick={onReturnHome}>
           Volver al inicio <ArrowUpRight size={16} aria-hidden="true" />
         </button>
@@ -540,7 +545,7 @@ const defaultContactSettings = {
 
 const defaultStoreSettings = {
   brandLabel: "Chompas y abrigos",
-  brandName: "Adriego Store",
+  brandName: "ADRIEGO STORE",
   heroBadgeText: "Centro Comercial El Tejar, Quito",
   primaryCtaText: "Explorar colección",
   offerLabel: "Ofertas",
@@ -1777,8 +1782,14 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const [guestOrderId, setGuestOrderId] = useState("");
+  const [userSessionReady, setUserSessionReady] = useState(false);
+  // "loading" | "ready" | "unanswered": an empty list is only true when "ready".
+  const [ordersLoadState, setOrdersLoadState] = useState("loading");
   const [orderLiveAlert, setOrderLiveAlert] = useState(null);
   const [catalogReady, setCatalogReady] = useState(false);
+  // "Ready" ends the loading state even after a failure; "loaded" means the
+  // store's real garments and settings arrived. Stock is only known with both.
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [catalogRetryBusy, setCatalogRetryBusy] = useState(false);
   const [storageBackend, setStorageBackend] = useState("");
@@ -2198,7 +2209,7 @@ export default function App() {
     if (typeof document === "undefined") return;
     const isMissingRoute = !KNOWN_DIRECT_ROUTES.has(normalizedPathname)
       && !adminRouteActive
-      && (!productRouteSlug || (catalogReady && !routedProduct));
+      && (!productRouteSlug || (catalogLoaded && !routedProduct));
     const robots = isResetRoute || adminRouteActive || PRIVATE_UTILITY_ROUTES.has(normalizedPathname) || isMissingRoute
       ? "noindex, nofollow"
       : "index, follow";
@@ -2285,10 +2296,11 @@ export default function App() {
     schema.type = "application/ld+json";
     schema.textContent = JSON.stringify(productSeo.schema).replace(/</g, "\\u003c");
     if (!existingSchema) document.head.appendChild(schema);
-  }, [adminRouteActive, catalogReady, isResetRoute, legalRouteTab, normalizedPathname, productRouteSlug, routedProduct, storeSettings]);
+  }, [adminRouteActive, catalogLoaded, isResetRoute, legalRouteTab, normalizedPathname, productRouteSlug, routedProduct, storeSettings]);
   const knownAdminOrderIdsRef = useRef(new Set());
   const adminOrdersHydratedRef = useRef(false);
   const checkoutAttemptRef = useRef({ signature: "", idempotencyKey: "" });
+  const [pendingOrderCheck, setPendingOrderCheck] = useState(0);
   const deferredSearch = useDeferredValue(search);
   const deferredOrderSearch = useDeferredValue(orderSearch);
   const deferredOrderCustomerFilter = useDeferredValue(orderCustomerFilter);
@@ -2982,7 +2994,10 @@ export default function App() {
       setLiveOrdersRefreshing(true);
     }
     const result = await listServerOrders({ force, preferCache });
-    setGuestOrderId(result.ok ? result.guestId || "" : "");
+    // Without an answer the orders already on screen stay there.
+    const unanswered = isUnansweredRequest(result);
+    setOrdersLoadState(unanswered ? "unanswered" : "ready");
+    if (!unanswered) setGuestOrderId(result.ok ? result.guestId || "" : "");
     if (!result.ok || !Array.isArray(result.orderHistory)) {
       if (!silent) {
         setToast({
@@ -3070,13 +3085,22 @@ export default function App() {
   }, [isAdmin, showToastMessage]);
 
   useEffect(() => {
-    if (!showOrdersModal) return undefined;
-    void refreshOrdersFromServer({ silent: true, force: true, preferCache: false });
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshOrdersFromServer({ silent: true, force: true, preferCache: false });
-    }, 30000);
-    return () => window.clearInterval(timer);
+    if (showOrdersModal) void refreshOrdersFromServer({ silent: true, force: true, preferCache: false });
   }, [showOrdersModal, refreshOrdersFromServer]);
+
+  const ordersUnanswered = ordersLoadState === "unanswered";
+  useEffect(() => {
+    if (!showOrdersModal) return undefined;
+    const refresh = () => {
+      if (!document.hidden) void refreshOrdersFromServer({ silent: true, force: true, preferCache: false });
+    };
+    const timer = window.setInterval(refresh, ordersUnanswered ? 10000 : 30000);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", refresh);
+    };
+  }, [ordersUnanswered, showOrdersModal, refreshOrdersFromServer]);
 
   const getUserStateSignature = useCallback((nextCart = [], nextFavorites = []) => (
     buildUserStateSignature(nextCart, nextFavorites, {
@@ -3239,16 +3263,20 @@ export default function App() {
       filterTagRecordsRef.current = nextFilterTagRecords;
     }
     hasAppliedCatalogSnapshotRef.current = true;
+    setCatalogLoaded(true);
+    setCatalogError("");
     return true;
   }, []);
 
   const syncCatalogSnapshot = useCallback(async (overrides = {}, { silent = false, reconcile = false, updateMaintenanceSettings = false } = {}) => {
     const runSync = async () => {
-      if (!isAdmin || !catalogReady) {
+      if (!isAdmin || !catalogLoaded) {
         return {
           ok: false,
           skipped: true,
-          message: "Necesitas una sesión admin activa para sincronizar cambios.",
+          message: isAdmin
+            ? "Espera a que la tienda termine de cargar y vuelve a guardar."
+            : "Necesitas una sesión admin activa para sincronizar cambios.",
         };
       }
 
@@ -3298,12 +3326,20 @@ export default function App() {
     };
 
     return enqueueAsyncOperation(catalogSyncQueueRef, runSync);
-  }, [applyCatalogStateFromServer, catalogReady, isAdmin, showToastMessage]);
+  }, [applyCatalogStateFromServer, catalogLoaded, isAdmin, showToastMessage]);
 
-  const verifyCheckoutAvailability = useCallback(async (lines, { background = false, reserve = false, reservationOnly = false } = {}) => {
+  const verifyCheckoutAvailability = useCallback(async (lines, { reserve = false, reservationOnly = false } = {}) => {
+    // An order whose answer was lost may have used the hold already. Sending it
+    // again settles it, so the hold is not asked for in the meantime.
+    const unanswered = checkoutAttemptRef.current.unanswered;
+    if (reservationOnly && unanswered?.until > Date.now() && unanswered.cart === JSON.stringify(lines)) return unanswered.availability;
     if (reserve || reservationOnly) await reservationEditQueueRef.current.catch(() => {});
     if (reserve || reservationOnly || getCheckoutReservationId()) {
       const held = await checkServerCheckoutReservation(lines, { reserve, allowCartChanges: !reservationOnly });
+      if (isUnansweredRequest(held)) return unverifiedAvailability({
+        retryAfterMs: held.retryAfterMs,
+        ...(reserve && { code: "RESERVE_UNANSWERED" }),
+      });
       if (reserve && JSON.stringify(lines) !== JSON.stringify(cartRef.current)) {
         await adjustServerCheckoutReservation(cartRef.current);
         return { ok: false, message: "El carrito cambió mientras comprobábamos el stock. Revisa las prendas y vuelve a confirmar la entrega." };
@@ -3314,19 +3350,16 @@ export default function App() {
       if (!reserve && !reservationOnly && (held.status === 401 || held.code === "RESERVATION_EXPIRED")) clearCheckoutReservation();
       if (held.ok || reserve || reservationOnly || (held.status !== 401 && !["RESERVATION_EXPIRED", "RESERVATION_REQUIRED"].includes(held.code))) return held;
     }
-    // Poll the small revision document, not all product photos every five seconds.
-    if (background) {
-      const live = await getRealtimeSyncStatus({ privateStatus: isAdmin, force: true, preferCache: false, maxAgeMs: 0 });
-      if (!live?.ok || !live.versions) return { ok: false, message: "No pudimos verificar el stock actualizado. No realices el pago todavía. Comprueba tu conexión." };
-      if (Number(live.versions.catalog) === Number(realtimeSyncVersionsRef.current.catalog)) {
-        if (storeSettingsRef.current?.maintenanceSettings?.enabled) return { ok: false, message: "La tienda está en mantenimiento. No realices el pago todavía." };
-        return { ...checkCartAvailability(lines, productsRef.current), paymentSettings: contactSettingsRef.current?.paymentSettings };
-      }
+    // Ask for the small revision number first; the whole catalog, with its photos,
+    // is only downloaded when something changed.
+    const live = await getRealtimeSyncStatus({ privateStatus: isAdmin, force: true, preferCache: false, maxAgeMs: 0 });
+    if (!live?.ok || !live.versions) return unverifiedAvailability({ retryAfterMs: live?.retryAfterMs });
+    if (hasAppliedCatalogSnapshotRef.current && Number(live.versions.catalog) === Number(realtimeSyncVersionsRef.current.catalog)) {
+      if (storeSettingsRef.current?.maintenanceSettings?.enabled) return { ok: false, message: "La tienda está en mantenimiento. No realices el pago todavía." };
+      return { ...checkCartAvailability(lines, productsRef.current), paymentSettings: contactSettingsRef.current?.paymentSettings };
     }
     const result = await getCatalogState({ admin: isAdmin, force: true, fresh: true, preferCache: false, maxAgeMs: 0 });
-    if (!result?.ok || !Array.isArray(result.data?.products)) {
-      return { ok: false, message: "No pudimos verificar el stock actualizado. No realices el pago todavía. Comprueba tu conexión y vuelve a intentarlo." };
-    }
+    if (!result?.ok || !Array.isArray(result.data?.products)) return unverifiedAvailability({ retryAfterMs: result?.retryAfterMs });
     applyCatalogStateFromServer(result.data);
     if (result.data.storeSettings?.maintenanceSettings?.enabled) {
       return { ok: false, message: "La tienda está en mantenimiento. No realices el pago todavía." };
@@ -3348,13 +3381,21 @@ export default function App() {
     return () => { stopped = true; };
   }, [cart, catalogReady, isAdmin]);
 
-  // Keep warning about a saved cart even while the customer is browsing.
+  // While browsing, useRealtimeSync already keeps the catalog fresh, so the saved
+  // cart is compared with it here. Only a live hold needs to ask the server.
+  const verifySavedCart = useCallback(async (lines) => {
+    if (getCheckoutReservationId()) return verifyCheckoutAvailability(lines);
+    // The cart adopts new prices by itself, so a price is not a warning here.
+    const pricedLines = lines.map((line) => ({ ...line, price: productsRef.current.find((product) => String(product.id) === String(line.id))?.price ?? line.price }));
+    return checkCartAvailability(pricedLines, productsRef.current);
+  }, [verifyCheckoutAvailability]);
   useCheckoutAvailability({
-    open: catalogReady && !isAdmin && !showCartSummary && !storeSettings.maintenanceSettings.enabled,
+    open: catalogLoaded && !isAdmin && !showCartSummary && !storeSettings.maintenanceSettings.enabled,
     cart,
-    onCheckAvailability: verifyCheckoutAvailability,
+    onCheckAvailability: verifySavedCart,
     onAvailabilityWarning: notifyStockWarning,
     refreshKey: products,
+    intervalMs: 30000,
   });
 
 
@@ -3476,20 +3517,20 @@ export default function App() {
   }, [cart.length]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!activeCouponCode) {
-        setCouponState(null);
+    if (!activeCouponCode) {
+      setCouponState(null);
+      setCouponBusy(false);
+      return undefined;
+    }
+    setCouponBusy(true);
+    // A lost connection does not reject the coupon: it is checked again by itself.
+    return askUntilAnswered(() => previewCouponApplication({ couponCode: activeCouponCode, cart }), {
+      onUnanswered: () => {
         setCouponBusy(false);
-        return;
-      }
-      setCouponBusy(true);
-      try {
-        const response = await previewCouponApplication({
-          couponCode: activeCouponCode,
-          cart,
-        });
-        if (cancelled) return;
+        setCouponState({ ...buildCouponFallbackState(activeCouponCode, subtotal, "Aún no pudimos comprobar tu cupón. Seguimos intentando."), pending: true });
+      },
+      onAnswer: (response) => {
+        setCouponBusy(false);
         const nextCouponState = response.ok && response.couponState
           ? response.couponState
           : buildCouponFallbackState(activeCouponCode, subtotal, response.message);
@@ -3505,15 +3546,8 @@ export default function App() {
         } else if (!nextCouponState?.ok && normalizeCode(pendingCouponCelebrationRef.current) === normalizeCode(activeCouponCode)) {
           pendingCouponCelebrationRef.current = "";
         }
-      } finally {
-        if (!cancelled) {
-          setCouponBusy(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      },
+    });
   }, [activeCouponCode, cart, currentUser?.id, subtotal, couponApplyNonce]);
 
   useEffect(() => {
@@ -3598,10 +3632,10 @@ export default function App() {
   }, [category, filteredProducts.length, productTypeFilter, sizeFilter, search, sortBy]);
 
   useEffect(() => {
-    if (!catalogReady) return;
+    if (!catalogLoaded) return;
     if (catalogPage <= totalCatalogPages) return;
     setCatalogPage(totalCatalogPages);
-  }, [catalogReady, catalogPage, totalCatalogPages]);
+  }, [catalogLoaded, catalogPage, totalCatalogPages]);
 
   useEffect(() => {
     if (currentUser) return;
@@ -3684,27 +3718,21 @@ export default function App() {
     queueUserStateSync();
   }, [cart, favorites, currentUser?.id, applyingRemoteUserStateRef, queueUserStateSync]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const result = await getUserSessionStatus();
-      if (cancelled) return;
+  // Without an answer nobody is signed out: the store asks again by itself.
+  useEffect(() => askUntilAnswered(getUserSessionStatus, {
+    onAnswer: (result) => {
       if (result.ok && result.authenticated && result.user) {
         setCurrentUser(result.user);
       } else {
         setCurrentUser(null);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+      setUserSessionReady(true);
+    },
+  }), []);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const result = await getAdminSessionStatus();
-      if (cancelled) return;
+    const onAnswer = async (result) => {
       if (result.ok && result.isAdmin && result.session) {
         setAdminSession({
           username: result.session.username,
@@ -3720,11 +3748,20 @@ export default function App() {
         setAdminSession(null);
       }
       setAdminSessionReady(true);
-    })();
+    };
+    const stopAsking = askUntilAnswered(getAdminSessionStatus, {
+      onAnswer,
+      onUnanswered: (result, attempt) => {
+        if (attempt === 1 && isAdminRoute(window.location.pathname)) {
+          showToastMessage({ title: "Sin conexión con la tienda", message: "Seguimos intentando abrir tu panel." }, "warning");
+        }
+      },
+    });
     return () => {
       cancelled = true;
+      stopAsking();
     };
-  }, [applyCatalogStateFromServer]);
+  }, [applyCatalogStateFromServer, showToastMessage]);
 
   useEffect(() => {
     if (!adminRouteActive || !adminSessionReady || isAdmin) return;
@@ -4186,7 +4223,8 @@ export default function App() {
   }, [catalogReady, productsById, isAdmin]);
 
   useEffect(() => {
-    if (isAdmin || !catalogReady) return;
+    // Only against the real catalog: a failed load must not empty the favorites.
+    if (isAdmin || !catalogLoaded) return;
     setFavorites((previous) => {
       const normalized = normalizeStoredFavorites(previous);
       const filtered = normalized.filter((favoriteId) => {
@@ -4197,7 +4235,7 @@ export default function App() {
       const unchanged = filtered.length === previous.length && filtered.every((item, index) => item === previous[index]);
       return unchanged ? previous : filtered;
     });
-  }, [catalogReady, productsById, isAdmin]);
+  }, [catalogLoaded, productsById, isAdmin]);
 
   useEffect(() => {
     if (productTypeFilter !== "Todos" && !productTypeOptions.includes(productTypeFilter)) {
@@ -4206,8 +4244,8 @@ export default function App() {
   }, [productTypeOptions, productTypeFilter]);
 
   useEffect(() => {
-    if (catalogReady && sizeFilter && !availableCatalogSizes.includes(sizeFilter)) setSizeFilter("");
-  }, [availableCatalogSizes, catalogReady, sizeFilter]);
+    if (catalogLoaded && sizeFilter && !availableCatalogSizes.includes(sizeFilter)) setSizeFilter("");
+  }, [availableCatalogSizes, catalogLoaded, sizeFilter]);
 
   useEffect(() => {
     if (adminTab !== "producto") return;
@@ -5049,6 +5087,7 @@ export default function App() {
     removeStorage(STORAGE_KEYS.favorites);
     setCurrentUser(null);
     setOrderHistory([]);
+    setOrdersLoadState("loading");
     clearActiveCoupon();
     setShowProfileModal(false);
     setShowProfileQuickMenu(false);
@@ -5083,6 +5122,7 @@ export default function App() {
     setAdminSession(null);
     setCoupons([]);
     setOrderHistory([]);
+    setOrdersLoadState("loading");
     setAdminUsers([]);
     setAdminUsersError("");
     setAdminUsersSearch("");
@@ -6111,6 +6151,99 @@ export default function App() {
     }
   };
 
+  const completeOrder = (response) => {
+    checkoutAttemptRef.current = { signature: "", idempotencyKey: "" };
+    removeStorage(STORAGE_KEYS.pendingOrder);
+    clearCheckoutReservation();
+    // An order found later may not be the whole cart: what was added since stays.
+    const orderItems = Array.isArray(response.order.items) ? response.order.items : [];
+    const addedSince = cart.filter((line) => !orderItems.some((item) => (
+      String(item.id) === String(line.id) && item.color === line.color && item.size === line.size
+    )));
+    setGuestOrderId(response.guestId || "");
+
+    trackAnalyticsEvent("order_created", {
+      order_id: String(response.order.id || ""),
+      total: Number(response.order.total ?? response.order.subtotal ?? 0),
+      discount_amount: Number(response.order.discountAmount || 0),
+      item_count: Number(response.order.itemCount || cart.length),
+      delivery_type: response.order.deliveryType === "delivery" ? "delivery" : "pickup",
+      coupon_used: Boolean(response.order.couponCode),
+    });
+
+    if (Array.isArray(response.products)) {
+      setProducts(response.products.map(normalizeProduct));
+    }
+    if (Array.isArray(response.orderHistory)) {
+      const normalizedResponseOrder = normalizeOrderRecord(response.order);
+      const normalizedHistory = response.orderHistory.map(normalizeOrderRecord);
+      const hasNewOrder = normalizedHistory.some((order) => String(order.id || "") === String(normalizedResponseOrder.id || ""));
+      setOrderHistory(hasNewOrder ? normalizedHistory : [normalizedResponseOrder, ...normalizedHistory].slice(0, 200));
+      setLiveOrdersUpdatedAt(new Date().toISOString());
+    } else {
+      const normalizedResponseOrder = normalizeOrderRecord(response.order);
+      setOrderHistory((previous) => {
+        const withoutCurrent = previous.filter((order) => String(order.id || "") !== String(normalizedResponseOrder.id || ""));
+        return [normalizedResponseOrder, ...withoutCurrent].slice(0, 200);
+      });
+      setLiveOrdersUpdatedAt(new Date().toISOString());
+    }
+
+    void refreshOrdersFromServer({ silent: true, force: true, preferCache: false, notifyAdminOnNew: false });
+
+    const firstName = sanitizeLine(currentUser?.name || response.order.customerName || "").split(" ")[0];
+    const thanks = firstName ? `Gracias, ${firstName}.` : "Gracias.";
+    const whatsappTarget = buildWhatsAppOrderUrl(response.order, response.whatsappUrl || "", {
+      mobile: isMobileViewport,
+    });
+
+    setShowCartSummary(false);
+    clearActiveCoupon();
+    clearCartState();
+    if (response.foundLater && addedSince.length) setCart(addedSince);
+
+    const pendingWhatsAppConfirmation = createPendingWhatsAppConfirmation({
+      order: response.order,
+      whatsappUrl: whatsappTarget.url,
+    });
+    if (pendingWhatsAppConfirmation) {
+      saveStorage(STORAGE_KEYS.pendingWhatsAppConfirmation, pendingWhatsAppConfirmation);
+    }
+    setOrderSuccessModal(pendingWhatsAppConfirmation || createOrderSuccessModalState({
+      order: response.order,
+      whatsappUrl: whatsappTarget.url,
+    }) || createEmptyPendingWhatsAppConfirmation());
+
+    triggerConfetti("checkout");
+    showToastMessage({
+      title: `Pedido ${response.order.code} recibido`,
+      message: normalizePaymentMethod(response.order.paymentMethod) === PAYMENT_METHODS.cardLink
+        ? `${thanks} Solicita tu enlace de pago por WhatsApp.`
+        : `${thanks} Revisaremos tu comprobante de transferencia.`,
+    }, "success");
+  };
+
+  const completeOrderRef = useRef(null);
+  useEffect(() => { completeOrderRef.current = completeOrder; });
+
+  // The answer to an order was lost: as soon as the store answers again (also on
+  // the next visit) find out whether it arrived, so nobody pays or orders twice.
+  useEffect(() => {
+    const pending = readStorage(STORAGE_KEYS.pendingOrder, null);
+    if (!catalogLoaded || isAdmin || !pending?.key) return undefined;
+    return askUntilAnswered(() => listServerOrders({ force: true, preferCache: false }), {
+      onAnswer: (result) => {
+        // The shopper is sending it again: that answer settles it.
+        if (checkoutBusyRef.current) return;
+        const order = result.ok && Array.isArray(result.orderHistory)
+          ? result.orderHistory.find((entry) => entry.idempotencyKey === pending.key)
+          : null;
+        if (order) completeOrderRef.current?.({ order, orderHistory: result.orderHistory, guestId: result.guestId, foundLater: true });
+        else if (Date.now() - Number(pending.at || 0) > 120000) removeStorage(STORAGE_KEYS.pendingOrder);
+      },
+    });
+  }, [catalogLoaded, isAdmin, pendingOrderCheck]);
+
   const handleCheckoutViaWhatsApp = async (checkoutPayload = null) => {
     if (!cart.length || checkoutBusy || checkoutBusyRef.current) return;
 
@@ -6127,7 +6260,7 @@ export default function App() {
     checkoutBusyRef.current = true;
     setCheckoutBusy(true);
     try {
-    const availability = await verifyCheckoutAvailability(cart, { reservationOnly: true });
+    const availability = await retryBriefly(() => verifyCheckoutAvailability(cart, { reservationOnly: true }));
     if (!availability.ok) {
       if (!showCartSummary) notifyStockWarning(availability);
       setShowCartSummary(true);
@@ -6242,8 +6375,29 @@ export default function App() {
       const idempotencyKey = checkoutAttemptRef.current.signature === checkoutSignature
         ? checkoutAttemptRef.current.idempotencyKey
         : createUuid();
-      checkoutAttemptRef.current = { signature: checkoutSignature, idempotencyKey };
+      // From here until the store answers, the order may already have used the
+      // hold: the hold is not asked for, and the order can be looked up later.
+      checkoutAttemptRef.current = {
+        signature: checkoutSignature,
+        idempotencyKey,
+        unanswered: {
+          availability,
+          cart: JSON.stringify(cart),
+          until: Date.now() + Math.max(0, availability.expiresAt - availability.serverNow),
+        },
+      };
+      saveStorage(STORAGE_KEYS.pendingOrder, { key: idempotencyKey, at: Date.now() });
       const response = await createServerCheckoutOrder({ ...checkoutRequest, idempotencyKey });
+      if (isUnansweredRequest(response) && response.status !== 429) {
+        setPendingOrderCheck((current) => current + 1);
+        showToastMessage({
+          title: "No pudimos confirmar tu pedido",
+          message: "Se cortó la conexión. No vuelvas a pagar: toca otra vez el botón para reenviarlo.",
+        }, "error");
+        return;
+      }
+      checkoutAttemptRef.current.unanswered = null;
+      removeStorage(STORAGE_KEYS.pendingOrder);
       if (!response.ok || !response.order) {
         const errorDetail = response?.message || "No pudimos recibir tu pedido. Revisa tu carrito e inténtalo nuevamente.";
         const availabilityFailure = response?.code === "RESERVATION_EXPIRED" || /agot|stock|disponib|carrito cambió/i.test(errorDetail);
@@ -6254,67 +6408,7 @@ export default function App() {
         setShowCartSummary(true);
         return availabilityFailure ? { ...response, ok: false, message: errorDetail } : undefined;
       }
-      checkoutAttemptRef.current = { signature: "", idempotencyKey: "" };
-      clearCheckoutReservation();
-      setGuestOrderId(response.guestId || "");
-
-      trackAnalyticsEvent("order_created", {
-        order_id: String(response.order.id || ""),
-        total: Number(response.order.total ?? response.order.subtotal ?? 0),
-        discount_amount: Number(response.order.discountAmount || 0),
-        item_count: Number(response.order.itemCount || cart.length),
-        delivery_type: deliveryType,
-        coupon_used: Boolean(appliedCouponState?.ok),
-      });
-
-      if (Array.isArray(response.products)) {
-        setProducts(response.products.map(normalizeProduct));
-      }
-      if (Array.isArray(response.orderHistory)) {
-        const normalizedResponseOrder = normalizeOrderRecord(response.order);
-        const normalizedHistory = response.orderHistory.map(normalizeOrderRecord);
-        const hasNewOrder = normalizedHistory.some((order) => String(order.id || "") === String(normalizedResponseOrder.id || ""));
-        setOrderHistory(hasNewOrder ? normalizedHistory : [normalizedResponseOrder, ...normalizedHistory].slice(0, 200));
-        setLiveOrdersUpdatedAt(new Date().toISOString());
-      } else {
-        const normalizedResponseOrder = normalizeOrderRecord(response.order);
-        setOrderHistory((previous) => {
-          const withoutCurrent = previous.filter((order) => String(order.id || "") !== String(normalizedResponseOrder.id || ""));
-          return [normalizedResponseOrder, ...withoutCurrent].slice(0, 200);
-        });
-        setLiveOrdersUpdatedAt(new Date().toISOString());
-      }
-
-      void refreshOrdersFromServer({ silent: true, force: true, preferCache: false, notifyAdminOnNew: false });
-
-      const firstName = ((currentUser?.name || "cliente").split(" ")[0] || "cliente");
-      const whatsappTarget = buildWhatsAppOrderUrl(response.order, response.whatsappUrl || "", {
-        mobile: isMobileViewport,
-      });
-
-      setShowCartSummary(false);
-      clearActiveCoupon();
-      clearCartState();
-
-      const pendingWhatsAppConfirmation = createPendingWhatsAppConfirmation({
-        order: response.order,
-        whatsappUrl: whatsappTarget.url,
-      });
-      if (pendingWhatsAppConfirmation) {
-        saveStorage(STORAGE_KEYS.pendingWhatsAppConfirmation, pendingWhatsAppConfirmation);
-      }
-      setOrderSuccessModal(pendingWhatsAppConfirmation || createOrderSuccessModalState({
-        order: response.order,
-        whatsappUrl: whatsappTarget.url,
-      }) || createEmptyPendingWhatsAppConfirmation());
-
-      triggerConfetti("checkout");
-      showToastMessage({
-        title: `Pedido ${response.order.code} recibido`,
-        message: normalizePaymentMethod(response.order.paymentMethod) === PAYMENT_METHODS.cardLink
-          ? `Gracias ${firstName}. Solicita tu enlace de pago por WhatsApp.`
-          : `Gracias ${firstName}. Revisaremos tu comprobante de transferencia.`,
-      }, "success");
+      completeOrder(response);
     } catch {
       showToastMessage("No pudimos recibir tu pedido. Revisa tu conexión e inténtalo nuevamente.", "error");
     }
@@ -7429,7 +7523,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isAdmin || !catalogReady) return;
+    if (!isAdmin || !catalogLoaded) return;
     const match = normalizedPathname.match(/^\/admin\/catalogo\/([^/]+)$/);
     if (!match || match[1] === "nuevo") return;
     const productId = decodeRouteSegment(match[1]);
@@ -7452,7 +7546,7 @@ export default function App() {
     setCustomFilterTagInput("");
     setEditorMessage("");
     setEditorError("");
-  }, [catalogReady, discardProductDraft, isAdmin, normalizedPathname, productForm.id, products]);
+  }, [catalogLoaded, discardProductDraft, isAdmin, normalizedPathname, productForm.id, products]);
 
   const handleColorImageChange = (uid, imageIndex, value) => {
     setProductForm((previous) => ({
@@ -8315,7 +8409,7 @@ export default function App() {
       footerTitle: sanitizeLine(storeDraft.footerTitle || ""),
       footerText: sanitizeParagraph(storeDraft.footerText || ""),
     });
-    if (!isAdmin || !catalogReady) {
+    if (!isAdmin || !catalogLoaded) {
       setEditorError("Necesitas una sesión administrativa activa para guardar esta configuración.");
       setEditorMessage("");
       setContactSyncFeedback({
@@ -8407,7 +8501,7 @@ export default function App() {
   };
 
   const saveBrandSeoConfiguration = async (draft) => {
-    if (!isAdmin || !catalogReady) return { ok: false, message: "Espera a que la tienda termine de cargar y vuelve a guardar." };
+    if (!isAdmin || !catalogLoaded) return { ok: false, message: "Espera a que la tienda termine de cargar y vuelve a guardar." };
     const next = mergeStoreSettings({
       ...storeSettingsRef.current, brandName: draft.brandName, brandLabel: draft.brandLabel,
       seoSettings: normalizeSeoSettings(draft.seoSettings),
@@ -8422,7 +8516,7 @@ export default function App() {
   };
 
   const saveStoreConfiguration = async () => {
-    if (storeSaveBusyRef.current || maintenanceSaveBusy || !isAdmin || !catalogReady) return;
+    if (storeSaveBusyRef.current || maintenanceSaveBusy || !isAdmin || !catalogLoaded) return;
     const nextStoreSettings = mergeStoreSettings({ ...storeDraft,
       brandName: storeSettingsRef.current.brandName, brandLabel: storeSettingsRef.current.brandLabel,
       seoSettings: storeSettingsRef.current.seoSettings });
@@ -8472,7 +8566,7 @@ export default function App() {
   };
 
   const saveMaintenanceConfiguration = async (settings) => {
-    if (maintenanceSaveBusy || storeSaveBusyRef.current || !isAdmin || !catalogReady) return;
+    if (maintenanceSaveBusy || storeSaveBusyRef.current || !isAdmin || !catalogLoaded) return;
     setMaintenanceSaveBusy(true);
     try {
       const result = await syncMaintenanceState(normalizeMaintenanceSettings(settings));
@@ -8852,7 +8946,7 @@ export default function App() {
   const routeNotFound = catalogReady
     && !KNOWN_DIRECT_ROUTES.has(normalizedPathname)
     && !adminRouteActive
-    && (!productRouteSlug || (catalogReady && !routedProduct));
+    && (!productRouteSlug || (catalogLoaded && !routedProduct));
 
   const returnHomeFromRoute = () => {
     if (typeof window !== "undefined") {
@@ -8892,6 +8986,21 @@ export default function App() {
       <>
         <PortraitOrientationGuard brandName={storeSettings.brandName} />
         <RouteNotFound onReturnHome={returnHomeFromRoute} />
+      </>
+    );
+  }
+
+  // Shared link to a garment while the store does not answer: the garment opens
+  // by itself as soon as the catalog arrives.
+  if (productRouteSlug && !catalogLoaded && catalogError) {
+    return (
+      <>
+        <PortraitOrientationGuard brandName={storeSettings.brandName} />
+        <RouteNotFound
+          title="Aún no podemos mostrar esta prenda"
+          message="No hay conexión con la tienda. Seguimos intentando y se abrirá sola en cuanto vuelva."
+          onReturnHome={returnHomeFromRoute}
+        />
       </>
     );
   }
@@ -8959,7 +9068,6 @@ export default function App() {
         <ErrorBoundary onReset={closeCartPage}>
           <Suspense fallback={null}>
             <CartSummaryModal
-              key={currentUser?.id || "guest"}
               key={`cart-summary-${showCartSummary ? "open" : "closed"}-${currentUser?.id || "guest"}`}
               open={showCartSummary}
               onClose={closeCartPage}
@@ -8973,6 +9081,7 @@ export default function App() {
               onOpenItem={openProductFromCartItem}
               onEditItem={startEditingCartItem}
               products={products}
+              catalogLoaded={catalogLoaded}
               onCheckout={handleCheckoutViaWhatsApp}
               onSaveCheckoutAddress={saveCheckoutAddressToBook}
               checkoutDisabled={checkoutDisabled}
@@ -9004,6 +9113,7 @@ export default function App() {
               onClose={closeFavoritesPage}
               favorites={favorites}
               products={products}
+              loadState={catalogLoaded ? "ready" : catalogError ? "unanswered" : "loading"}
               onOpenProduct={(product) => openProductDetail(product)}
               onToggleFavorite={toggleFavorite}
               onBrowseCatalog={browseCatalogFromModal}
@@ -9117,6 +9227,8 @@ export default function App() {
               open={showOrdersModal}
               onClose={closeOrdersPage}
               orders={customerOrders}
+              loadState={userSessionReady || guestOrderId ? ordersLoadState : ordersUnanswered ? "unanswered" : "loading"}
+              onRetry={() => refreshOrdersFromServer({ silent: true, force: true, preferCache: false })}
               contactSettings={publicContactSettings}
               onSearchChange={setUserOrderSearch}
               searchValue={userOrderSearch}

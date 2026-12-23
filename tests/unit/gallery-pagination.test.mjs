@@ -141,7 +141,7 @@ test("gallery controls remain fixed and the redundant gallery message is removed
 
 test("requested catalogue page is not reset while the catalogue is loading", async () => {
   const app = await fs.readFile(new URL("../../src/App.jsx", import.meta.url), "utf8");
-  assert.match(app, /if \(!catalogReady\) return;\s*if \(catalogPage <= totalCatalogPages\) return;/);
+  assert.match(app, /if \(!catalogLoaded\) return;\s*if \(catalogPage <= totalCatalogPages\) return;/);
   assert.doesNotMatch(app, /catalogFiltersInitializedRef/);
   assert.match(app, /if \(previousCatalogFiltersRef\.current === filters\) return;/);
 });

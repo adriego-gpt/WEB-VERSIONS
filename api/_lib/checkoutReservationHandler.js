@@ -19,7 +19,7 @@ export async function handleCheckoutReservation(req, res, body) {
     const limit = await consumeRateLimit("checkout-reservation-ip", getClientIp(req), 8, 5 * 60 * 1000, { endpoint: "checkout-reservation" });
     if (!limit.ok) { res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000))); res.status(429).json({ ok: false, code: "HOLD_LIMIT", message: "Espera unos minutos antes de reservar de nuevo. No realices el pago todavía." }); return; }
   } else {
-    const limit = await consumeRateLimit("checkout-reservation-status-ip", getClientIp(req), 240, 10 * 60 * 1000, { endpoint: "checkout-reservation" });
+    const limit = await consumeRateLimit("checkout-reservation-status-ip", getClientIp(req), 900, 10 * 60 * 1000, { endpoint: "checkout-reservation" });
     if (!limit.ok) { res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000))); res.status(429).json({ ok: false, message: "No podemos comprobar la reserva ahora. No realices el pago todavía." }); return; }
   }
   let result;

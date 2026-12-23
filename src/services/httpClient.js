@@ -2,6 +2,17 @@ const CSRF_COOKIE_NAME = "adriego_csrf_token";
 const LEGACY_CSRF_COOKIE_NAME = "atelier_csrf_token";
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
+// `reason` is for the code; `message` is what a shopper may read on screen.
+const FAILURE_MESSAGES = {
+  "network-error": "No hay conexión con la tienda. Revisa tu internet y vuelve a intentarlo.",
+  "request-timeout": "La conexión está muy lenta. Vuelve a intentarlo.",
+  "request-cancelled": "La solicitud se canceló.",
+  "invalid-response": "La tienda no respondió bien. Vuelve a intentarlo en un momento.",
+  "too-many-requests": "Hay muchos intentos seguidos desde tu conexión. Espera unos minutos y vuelve a intentarlo.",
+  "csrf-mismatch": "Renovamos la protección de tu sesión. Vuelve a intentarlo.",
+};
+const failure = (reason, details = {}) => ({ ok: false, reason, message: FAILURE_MESSAGES[reason], ...details });
+
 let csrfBootstrapPromise = null;
 let inMemoryCsrfToken = "";
 
@@ -26,13 +37,13 @@ function getClientCsrfToken() {
 
 async function parseResponse(response) {
   const contentType = String(response?.headers?.get?.("content-type") || "").toLowerCase().split(";")[0].trim();
-  if (contentType !== "application/json" && !(contentType.startsWith("application/") && contentType.endsWith("+json"))) return { ok: false, message: "invalid-response" };
+  if (contentType !== "application/json" && !(contentType.startsWith("application/") && contentType.endsWith("+json"))) return failure("invalid-response");
   try {
     const payload = await response.json();
     return payload && typeof payload === "object" && !Array.isArray(payload)
-      ? payload : { ok: false, message: "invalid-response" };
+      ? payload : failure("invalid-response");
   } catch {
-    return { ok: false, message: "invalid-response" };
+    return failure("invalid-response");
   }
 }
 
@@ -121,7 +132,7 @@ async function requestJson(endpoint, options = {}) {
       if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
     }
     if (controller?.signal.aborted) {
-      return { ok: false, status: 0, message: options.signal?.aborted ? "request-cancelled" : "request-timeout" };
+      return failure(options.signal?.aborted ? "request-cancelled" : "request-timeout", { status: 0 });
     }
     const response = await fetch(endpoint, {
       credentials: "include",
@@ -132,12 +143,9 @@ async function requestJson(endpoint, options = {}) {
     });
     const payload = await parseResponse(response);
     if (!response.ok) {
+      const csrfMismatch = response.status === 403 && String(payload?.message || "").toLowerCase().includes("csrf");
       // Auto-retry once on 403 CSRF mismatch
-      if (
-        response.status === 403
-        && String(payload?.message || "").toLowerCase().includes("csrf")
-        && !options._retriedCsrf
-      ) {
+      if (csrfMismatch && !options._retriedCsrf) {
         return requestJson(endpoint, {
           ...options,
           _forceRefreshCsrf: true,
@@ -146,10 +154,14 @@ async function requestJson(endpoint, options = {}) {
         });
       }
 
+      const retryAfterMs = Number(response.headers?.get?.("retry-after")) * 1000;
       return {
         ...payload,
+        ...(csrfMismatch && failure("csrf-mismatch")),
+        ...(response.status === 429 && payload?.message === "Too many requests" && failure("too-many-requests")),
         ok: false,
         status: response.status,
+        ...(retryAfterMs > 0 ? { retryAfterMs } : {}),
       };
     }
     return {
@@ -158,17 +170,9 @@ async function requestJson(endpoint, options = {}) {
     };
   } catch (error) {
     if (error?.name === "AbortError") {
-      return {
-        ok: false,
-        status: 0,
-        message: options.signal?.aborted ? "request-cancelled" : "request-timeout",
-      };
+      return failure(options.signal?.aborted ? "request-cancelled" : "request-timeout", { status: 0 });
     }
-    return {
-      ok: false,
-      status: 0,
-      message: "network-error",
-    };
+    return failure("network-error", { status: 0 });
   } finally {
     options.signal?.removeEventListener?.("abort", abortFromCaller);
     if (timeoutId) {

@@ -24,6 +24,8 @@ export function OrdersModal({
   open,
   onClose,
   orders,
+  loadState = "ready",
+  onRetry,
   onSearchChange,
   searchValue,
   onCopyOrderCode,
@@ -35,6 +37,7 @@ export function OrdersModal({
   const [copiedGuideId, setCopiedGuideId] = useState(null);
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const containerRef = useModalA11y(open, onClose);
   const safeOrders = useMemo(() => (Array.isArray(orders) ? orders : []), [orders]);
 
@@ -51,6 +54,11 @@ export function OrdersModal({
     } catch {
       // Clipboard access can be denied without affecting order tracking.
     }
+  };
+
+  const retry = async () => {
+    setRetrying(true);
+    try { await onRetry?.(); } finally { setRetrying(false); }
   };
 
   const openOrder = (order) => {
@@ -111,9 +119,15 @@ export function OrdersModal({
                   <Search size={16} aria-hidden="true" />
                   <input type="search" name="order-search" autoComplete="off" placeholder="Código o producto…" aria-label="Buscar por código o producto" value={searchValue} onChange={(event) => onSearchChange(event.target.value)} />
                 </label>
-                <div className="orders-master-count" aria-live="polite"><strong>{safeOrders.length}</strong> {safeOrders.length === 1 ? "pedido" : "pedidos"}</div>
+                {(safeOrders.length > 0 || loadState === "ready") && <div className="orders-master-count" aria-live="polite"><strong>{safeOrders.length}</strong> {safeOrders.length === 1 ? "pedido" : "pedidos"}</div>}
                 <div className="orders-master-list">
-                  {!safeOrders.length ? (
+                  {!safeOrders.length && loadState !== "ready" ? (
+                    <div className="orders-empty-state" role="status">
+                      <strong>{loadState === "loading" ? "Buscando tus pedidos…" : "No pudimos cargar tus pedidos"}</strong>
+                      {loadState !== "loading" && <p>Siguen guardados. Revisa tu conexión y vuelve a intentarlo.</p>}
+                      {loadState !== "loading" && <button type="button" className="btn btn-outline" disabled={retrying} onClick={retry}>{retrying ? "Cargando…" : "Reintentar"}</button>}
+                    </div>
+                  ) : !safeOrders.length ? (
                     <div className="orders-empty-state">
                       <Package size={24} aria-hidden="true" />
                       <strong>{searchValue?.trim() ? "No encontramos pedidos" : "Aún no tienes pedidos"}</strong>

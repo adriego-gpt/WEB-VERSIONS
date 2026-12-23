@@ -44,7 +44,9 @@ export function getStockNotificationPresentation(result = {}) {
     title: code === "INSUFFICIENT_STOCK" || /solo quedan|solo queda/i.test(message)
       ? "Stock actualizado"
       : "Esta talla se agotó",
-    message: stockLine || "La talla seleccionada ya no está disponible. Revisa el carrito antes de realizar el pago.",
+    // The title already says it is sold out; the message only names the garment.
+    message: stockLine.replace(/\s+se agotó\.?$/i, "") || "La talla seleccionada ya no está disponible. Revisa el carrito antes de realizar el pago.",
+    sentence: stockLine,
     key: `${code || "OUT_OF_STOCK"}:${stockLine || "unavailable"}`,
   };
 }

@@ -100,7 +100,7 @@ test("two fast confirmations cannot start two concurrent checkout verifications"
   const dependencies = { cart: [{ id: "p", quantity: 1 }], checkoutBusy: false, currentUser: { email: "user@example.test" },
     showCartSummary: true,
     checkoutBusyRef: { current: false }, setCheckoutBusy: () => {}, verifyCheckoutAvailability: () => { calls += 1; return pending; },
-    notifyStockWarning: () => {}, setShowCartSummary: () => {} };
+    retryBriefly: (ask) => ask(), notifyStockWarning: () => {}, setShowCartSummary: () => {} };
   const checkout = new Function(...Object.keys(dependencies), `${handler}; return handleCheckoutViaWhatsApp;`)(...Object.values(dependencies));
   const first = checkout();
   const second = checkout();

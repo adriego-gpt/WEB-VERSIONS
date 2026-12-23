@@ -41,8 +41,8 @@ test("sincronización: ahorro en navegación sin debilitar compras ni recuperaci
       assert.equal([...timers.values()][0].delay, 60000);
       await tick(); assert.equal(requests[1].force, false); assert.equal(requests[1].preferCache, false);
     });
-    await t.test("una compra conserva comprobaciones forzadas cada cinco segundos", async () => {
-      await start({ shoppingActive: true }); assert.equal([...timers.values()][0].delay, 5000);
+    await t.test("una compra conserva comprobaciones forzadas cada diez segundos", async () => {
+      await start({ shoppingActive: true }); assert.equal([...timers.values()][0].delay, 10000);
       await tick(); assert.equal(requests[1].force, true);
     });
     await t.test("admin nunca utiliza una respuesta pública cacheada", async () => {
