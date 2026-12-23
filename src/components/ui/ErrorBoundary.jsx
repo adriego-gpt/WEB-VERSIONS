@@ -1,5 +1,6 @@
 import React, { Component } from "react";
 import { RefreshCw, Home, MessageCircle, ShieldCheck, ChevronDown, ChevronUp } from "lucide-react";
+import { reloadWithFreshAssets } from "../../utils/chunkRecovery.js";
 
 function AtelierFashionIllustration() {
   return (
@@ -117,7 +118,7 @@ export class ErrorBoundary extends Component {
 
   handleReload = () => {
     if (typeof window !== "undefined") {
-      window.location.reload();
+      reloadWithFreshAssets(window);
     }
   };
 

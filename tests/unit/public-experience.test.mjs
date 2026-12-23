@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { getProductSeo } from "../../src/domain/products/seo.js";
 import { renderPublicDocument } from "../../api/_lib/seoDocument.js";
-import { tryReloadStaleChunk } from "../../src/utils/chunkRecovery.js";
+import { reloadWithFreshAssets, tryReloadStaleChunk } from "../../src/utils/chunkRecovery.js";
 
 const product = { id: "test", name: "Chompa Azul", description: "Tejido suave.", sku: "CHO-001", price: 20, basePrice: 25, offerEnabled: true, offerDiscountMode: "percent", offerDiscountValue: 20, colors: ["Azul"], sizes: ["M"], catalogColor: "Azul", imagesByColor: { Azul: ["https://images.example/azul.png"] }, variants: [{ color: "Azul", size: "M", stock: 1 }] };
 const origin = "https://adriego.shop";
@@ -233,4 +233,23 @@ test("stale chunks refresh once per session and tolerate blocked storage", () =>
   assert.equal(tryReloadStaleChunk(browser), false);
   assert.equal(reloads, 1);
   assert.equal(tryReloadStaleChunk({ sessionStorage: { getItem() { throw new Error("storage blocked"); } }, location: { reload() { throw new Error("must not reload"); } } }), false);
+});
+
+test("a missing build file is never answered with the page shell", async () => {
+  const config = JSON.parse(await fs.readFile(new URL("../../vercel.json", import.meta.url), "utf8"));
+  const shell = new RegExp(`^${config.rewrites.at(-1).source}$`);
+  assert.doesNotMatch("/assets/AuthModals-old.js", shell);
+  assert.doesNotMatch("/api/unknown", shell);
+  for (const path of ["/admin", "/carrito", "/cuenta/datos"]) assert.match(path, shell);
+});
+
+test("recovery replaces wrongly cached build files before reloading", async () => {
+  const calls = [];
+  await new Promise((resolve) => reloadWithFreshAssets({
+    location: { origin: "https://shop.test", reload() { calls.push("reload"); resolve(); } },
+    document: { querySelectorAll: () => [{ href: "https://shop.test/assets/a.js" }, { src: "https://other.test/x.js" }] },
+    fetch: async (url, options) => { calls.push([url, options.cache]); },
+    setTimeout,
+  }));
+  assert.deepEqual(calls, [["https://shop.test/assets/a.js", "reload"], "reload"]);
 });

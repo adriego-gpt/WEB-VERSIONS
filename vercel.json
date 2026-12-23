@@ -133,7 +133,7 @@
       "destination": "/api/seo?action=page&path=/:name.xml"
     },
     {
-      "source": "/((?!api/.*).*)",
+      "source": "/((?!api/|assets/).*)",
       "destination": "/app.html"
     }
   ]
