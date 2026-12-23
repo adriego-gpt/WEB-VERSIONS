@@ -1,6 +1,6 @@
 export function getNotificationPresentation(notification, { cartOpen = false, durationMs = 3600 } = {}) {
   const tone = notification?.tone || "success";
-  const genericTitle = ["Listo", "Te acompanamos", "Información"].includes(notification?.title);
+  const genericTitle = ["Listo", "Te acompañamos", "Información"].includes(notification?.title);
   return {
     tone,
     duration: tone === "error" || tone === "warning" ? Math.max(durationMs, 7000) : durationMs,

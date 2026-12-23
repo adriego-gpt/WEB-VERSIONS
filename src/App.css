@@ -20375,3 +20375,23 @@ body:has(.admin-workspace-root) {
     margin-left: 0;
   }
 }
+
+/* El formulario de entrega necesita más ancho en escritorio. */
+@media (min-width: 1100px) {
+  .cart-fullscreen-content.is-confirm-step {
+    grid-template-columns: minmax(0, 1fr) minmax(560px, 50vw);
+  }
+}
+
+/* En pantallas táctiles, zonas fáciles de tocar. */
+@media (pointer: coarse) {
+  .collection-audience-tab,
+  .footer-legal-btn {
+    min-height: 40px;
+  }
+}
+
+/* La etiqueta de portada se ajusta a su texto, no al ancho completo. */
+.hero-badge {
+  justify-self: start;
+}

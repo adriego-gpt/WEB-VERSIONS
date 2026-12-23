@@ -65,7 +65,7 @@ export function UserAuthModal({
       ? "Recupera el acceso en minutos"
       : isReset
         ? "Protege tu cuenta con una nueva clave"
-        : "Bienvenido de nuevo";
+        : "Qué bueno verte de nuevo";
 
   const authPanelBody = isRegister
     ? "Guarda tus datos, compra en menos pasos y sigue tus pedidos desde un solo lugar."
@@ -172,7 +172,7 @@ export function UserAuthModal({
                   className={`input${showEmailError ? " input-invalid" : ""}${isResetEmailLocked ? " input-readonly" : ""}`}
                   type={isLogin ? "text" : "email"}
                   aria-label={isResetEmailLocked ? "Correo verificado" : (isLogin ? "Correo o usuario" : "Correo electrónico")}
-                  placeholder={isResetEmailLocked ? "Correo verificado" : (isLogin ? "Correo o usuario" : "Correo electronico")}
+                  placeholder={isResetEmailLocked ? "Correo verificado" : (isLogin ? "Correo o usuario" : "Correo electrónico")}
                   value={form.email}
                   autoComplete={isLogin ? "username" : "email"}
                   autoCapitalize="none"

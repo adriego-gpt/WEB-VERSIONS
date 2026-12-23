@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, FolderOpen, Images, PencilLine, ShieldCheck, Upload, X } from "lucide-react";
-import { catalogToCsv, downloadCsv, MAX_IMPORT_PRODUCTS, MAX_IMPORT_VARIANTS, parseCatalogCsv } from "../../domain/admin/catalogCsv";
+import { catalogToCsv, decodeCsv, downloadCsv, MAX_IMPORT_PRODUCTS, MAX_IMPORT_VARIANTS, parseCatalogCsv } from "../../domain/admin/catalogCsv";
 import { groupCatalogPhotoFiles, mergeCatalogPhotoFiles } from "../../domain/admin/catalogPhotoNames";
 import { AdminSectionHeader } from "./AdminSectionHeader";
 
@@ -39,7 +39,7 @@ export function CatalogImportPanel({ products = [], onImport, onCreatePhotoDraft
     setFileName(file.name);
     setReading(true);
     try {
-      const text = await file.text();
+      const text = decodeCsv(await file.arrayBuffer());
       if (sequence !== readSequence.current) return;
       setSourceText(text);
       validatedCatalog.current = JSON.stringify(products);
@@ -162,6 +162,7 @@ export function CatalogImportPanel({ products = [], onImport, onCreatePhotoDraft
           <div className="catalog-import-preview-head"><div><strong>{fileName}</strong><span>{preview.summary ? `${preview.summary.products} productos · ${preview.summary.variants} variantes · ${preview.summary.creates} nuevos · ${preview.summary.products - preview.summary.creates} actualizaciones` : "No se pudo preparar"}</span></div><button className="icon-btn" type="button" disabled={busy} onClick={() => setPreview(null)} aria-label="Cerrar vista previa"><X size={17} /></button></div>
           {preview.summary?.products > preview.summary?.creates && <p>En los productos existentes, el CSV reemplaza la lista de colores, tallas y stock. Incluye todas las variantes que quieras conservar. Los campos opcionales sin columna se mantienen.</p>}
           {preview.errors?.length ? <div className="catalog-import-errors" role="alert"><strong>Corrige el archivo antes de importar</strong>{preview.errors.map((error) => <span key={error}>{error}</span>)}</div> : <div className="status-message status-success">Archivo válido. Revisa el resumen y confirma la importación.</div>}
+          {preview.products?.some((product) => product.isPublic && !Object.values(product.imagesByColor || {}).some((images) => images.length)) && <p role="status">Hay productos sin foto que quedarán publicados con una imagen de relleno. Para ocultarlos, agrega la columna «publico» con «no».</p>}
           {!!preview.products?.length && <div className="catalog-import-table"><div className="catalog-import-row is-head"><span>Producto</span><span>SKU</span><span>Variantes</span><span>Estado</span></div>{preview.products.slice(0, 20).map((product) => <div className="catalog-import-row" key={product.id}><strong>{product.name}</strong><span>{product.sku || "Sin SKU"}</span><span>{product.variants.length}</span><span className={product.isPublic ? "is-success" : "is-muted"}>{product.isPublic ? "Publicado" : "Borrador (oculto)"}</span></div>)}</div>}
           <div className="catalog-import-actions"><button className="btn btn-outline" type="button" disabled={busy} onClick={() => setPreview(null)}>Elegir otro archivo</button><button className="btn btn-primary" type="button" disabled={busy || reading || preview.errors?.length || !preview.products?.length} onClick={importProducts}><ShieldCheck size={16} />{busy ? "Guardando…" : "Confirmar importación"}</button></div>
         </div>

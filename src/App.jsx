@@ -1520,7 +1520,7 @@ function buildProductFromForm(form) {
   }
 
   if (parsedColors.some((color) => color.images.length === 0)) {
-    return { error: "Cada color necesita al menos una foto en su galería." };
+    return { error: "Cada color necesita al menos una foto: súbela o pega una dirección que empiece con https://." };
   }
 
   if (parsedColors.some((color) => color.images.length > PRODUCT_FORM_LIMITS.maxImagesPerColor)) {
@@ -1971,6 +1971,8 @@ export default function App() {
       });
       if (decision === "stay") return;
     }
+    setEditorMessage("");
+    setEditorError("");
     setAdminTab(nextTab);
     if (typeof window !== "undefined") {
       const nextRoute = ADMIN_TAB_TO_ROUTE[nextTab] || "/admin/hoy";
@@ -2788,8 +2790,8 @@ export default function App() {
     const toneLabels = {
       success: "Listo",
       error: "No se pudo completar",
-      warning: "Atencion",
-      info: "Te acompanamos",
+      warning: "Atención",
+      info: "Te acompañamos",
     };
 
     if (payload && typeof payload === "object" && !Array.isArray(payload)) {
@@ -6053,7 +6055,7 @@ export default function App() {
       resetAuthForm();
       triggerConfetti("welcome");
       showToastMessage({
-        title: `Bienvenido de nuevo ${firstName}`,
+        title: `¡Hola de nuevo, ${firstName}!`,
         message: "Es un placer volver a verte. Tu cuenta ya está lista.",
       }, "success");
 
@@ -7828,7 +7830,7 @@ export default function App() {
         {
           id: createUid(),
           title: `Slide ${previous.heroSlides.length + 1}`,
-          subtitle: "Describe aqui el mensaje del slide.",
+          subtitle: "Describe aquí el mensaje del slide.",
           image: FALLBACK_IMAGE,
           linkedProductId: "",
           targetUrl: "",
@@ -7889,6 +7891,19 @@ export default function App() {
     const pendingIds = new Set(Object.keys(draftById).map((entry) => String(entry)));
     if (!pendingIds.size) {
       return { ok: true, saved: 0 };
+    }
+
+    const invalidOffer = productsRef.current.find((product) => {
+      const patch = draftById[String(product.id)];
+      if (!patch?.offerEnabled) return false;
+      const value = parseLoosePositiveNumber(patch.offerDiscountValue);
+      if (value === 0 || String(patch.offerDiscountValue).trim().startsWith("-")) return true;
+      const basePrice = Number(product.basePrice ?? product.price) || 0;
+      return basePrice <= 0 || (patch.offerDiscountMode === "amount" ? value >= basePrice : value > 99);
+    });
+    if (invalidOffer) {
+      showToastMessage(`Revisa la oferta de "${invalidOffer.name}": el producto debe tener precio y el descuento ser de 1 a 99 % o un monto menor que el precio.`, "error");
+      return { ok: false, saved: 0 };
     }
 
     const previousProducts = productsRef.current;
@@ -8335,7 +8350,7 @@ export default function App() {
       catalogSyncErrorShownRef.current = false;
       const syncedAt = new Date().toISOString();
       setEditorMessage("Las cuentas bancarias y los datos de contacto quedaron guardados.");
-      showToastMessage("Métodos de pago guardados correctamente.", "success");
+      showToastMessage("Datos guardados correctamente.", "success");
       setContactSyncFeedback({
         tone: "success",
         message: `Guardado en servidor: ${formatAdminTimestamp(syncedAt)}`,
@@ -9384,7 +9399,7 @@ export default function App() {
           </nav>
 
           <div className="nav-actions">
-            <div className="nav-icon-actions" role="group" aria-label="Acciones rapidas">
+            <div className="nav-icon-actions" role="group" aria-label="Acciones rápidas">
               <button type="button" className="icon-quick-btn" onClick={openCatalogSearch} aria-label="Buscar prendas" title="Buscar prendas">
                 <Search size={19} />
               </button>
@@ -9435,7 +9450,7 @@ export default function App() {
                 </button>
                 <button className="btn btn-outline nav-admin-btn" style={{ padding: "10px 14px" }} onClick={() => handleAdminLogout()}>
                   <X size={14} />
-                  Cerrar sesion
+                  Cerrar sesión
                 </button>
               </>
             )}
@@ -9511,7 +9526,7 @@ export default function App() {
                       </button>
                       <button className="btn btn-outline mobile-nav-logout-btn" onClick={() => handleUserLogout({ closeMobileNav: true })}>
                         <X size={14} />
-                        Cerrar sesion
+                        Cerrar sesión
                       </button>
                     </>
                   ) : !isAdmin ? (
@@ -9541,7 +9556,7 @@ export default function App() {
                         }}
                       >
                         <X size={14} />
-                        Cerrar sesion admin
+                        Cerrar sesión admin
                       </button>
                     </>
                   )}

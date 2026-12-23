@@ -1123,7 +1123,7 @@ export default async function handler(req, res) {
       return;
     }
     if (newPassword !== confirmPassword) {
-      res.status(400).json({ ok: false, message: "La confirmacion no coincide" });
+      res.status(400).json({ ok: false, message: "La confirmación no coincide" });
       return;
     }
     if (!verifyPassword(currentPassword, sessionUser)) {

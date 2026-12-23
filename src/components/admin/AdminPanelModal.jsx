@@ -1916,7 +1916,7 @@ export function AdminPanelModal({
                       <div className="admin-finder-editor-layout">
                         <figure className="admin-finder-preview">
                           <img
-                            src={storeDraft?.outerwearFinder?.image || "/editorial/outerwear-finder.png"}
+                            src={[undefined, "", "/editorial/outerwear-finder.png"].includes(storeDraft?.outerwearFinder?.image) ? "/editorial/outerwear-finder-720.webp" : storeDraft.outerwearFinder.image}
                             alt="Vista previa del selector de abrigos"
                             loading="lazy"
                             decoding="async"
@@ -2568,7 +2568,7 @@ export function AdminPanelModal({
                   </div>
 
                   <p className="helper-text" style={{ marginTop: 14 }}>
-                    Ultima actualizacion: {formatAdminTimestamp(securityMetricsUpdatedAt || securityMetrics?.generatedAt)}
+                    Última actualización: {formatAdminTimestamp(securityMetricsUpdatedAt || securityMetrics?.generatedAt)}
                   </p>
                   <p className="helper-text">
                     {securityTotals.errors > 0
@@ -2592,7 +2592,7 @@ export function AdminPanelModal({
                           <div className="security-endpoint-grid">
                             <span className={`badge ${(Number(endpointStats?.rateLimited) || 0) > 0 ? "badge-warning" : "badge-light"}`}>Rate limit: {Number(endpointStats?.rateLimited) || 0}</span>
                             <span className={`badge ${(Number(endpointStats?.csrfRejected) || 0) > 0 ? "badge-danger" : "badge-light"}`}>CSRF: {Number(endpointStats?.csrfRejected) || 0}</span>
-                            <span className={`badge ${(Number(endpointStats?.invalidJson) || 0) > 0 ? "badge-warning" : "badge-light"}`}>JSON invalido: {Number(endpointStats?.invalidJson) || 0}</span>
+                            <span className={`badge ${(Number(endpointStats?.invalidJson) || 0) > 0 ? "badge-warning" : "badge-light"}`}>JSON inválido: {Number(endpointStats?.invalidJson) || 0}</span>
                             <span className={`badge ${(Number(endpointStats?.payloadTooLarge) || 0) > 0 ? "badge-warning" : "badge-light"}`}>Payload grande: {Number(endpointStats?.payloadTooLarge) || 0}</span>
                             <span className={`badge ${errors > 0 ? "badge-danger" : "badge-light"}`}>Errores: {errors}</span>
                             {statusCodes.map(([statusCode, count]) => <span key={statusCode} className={`badge ${Number(statusCode) >= 500 ? "badge-danger" : (Number(statusCode) >= 400 ? "badge-warning" : "badge-light")}`}>HTTP {statusCode}: {count}</span>)}

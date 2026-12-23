@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { splitFilterTagsText } from "../../utils";
+import { normalizeImageSource, splitFilterTagsText } from "../../utils";
 import { isLegacyInlineCatalogImage } from "../../domain/admin/legacyImageMigration.js";
 import { AdminSectionHeader } from "./AdminSectionHeader";
 
@@ -123,7 +123,7 @@ export function ProductEditorPanel({
   const publishChecks = [
     { label: "Nombre", complete: String(form.name || "").trim().length >= 2 },
     { label: "Precio", complete: Number(form.price) > 0 },
-    { label: "Fotografía", complete: photoCount > 0 },
+    { label: "Fotografía", complete: colors.length > 0 && colors.every((color) => (color.images || []).some((image) => normalizeImageSource(image))) },
     { label: "Variante", complete: colors.some((color) => (color.sizes || []).some((size) => String(size.size || "").trim())) },
   ];
   const publishReady = publishChecks.every((check) => check.complete);
@@ -247,7 +247,7 @@ export function ProductEditorPanel({
               </label>
               <label className="product-editor-field">
                 <span className="product-editor-field-label">Precio actual</span>
-                <input className="input" type="number" min="0" value={form.price} onChange={(event) => onFieldChange("price", event.target.value)} placeholder="0.00" />
+                <input className="input" type="number" min="0" value={form.price} onChange={(event) => onFieldChange("price", event.target.value.replace("-", ""))} placeholder="0.00" />
               </label>
               <label className="product-editor-field">
                 <span className="product-editor-field-label">Precio anterior <small>opcional</small></span>
@@ -596,7 +596,7 @@ export function ProductEditorPanel({
                           {imageUploadState && imageUploadState.status !== "uploading" && (
                             <p className={`product-image-upload-result is-${imageUploadState.status}`} role="status" aria-live="polite">
                               {imageUploadState.succeeded > 0 ? `${imageUploadState.succeeded} foto(s) listas.` : "No se guardó ninguna foto."}
-                              {imageUploadState.failed > 0 ? ` ${imageUploadState.failed} fallaron; puedes volver a intentarlo.` : ""}
+                              {imageUploadState.failed > 0 ? ` ${imageUploadState.failed === 1 ? "1 falló" : `${imageUploadState.failed} fallaron`}; puedes volver a intentarlo.` : ""}
                             </p>
                           )}
                         </div>

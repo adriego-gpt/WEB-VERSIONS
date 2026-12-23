@@ -70,7 +70,7 @@ export function buildAuthValidation(mode = "login", form = AUTH_FORM_DEFAULTS) {
     if (!confirmPassword) {
       fieldErrors.confirmPassword = "Confirma tu contraseña.";
     } else if (confirmPassword !== password) { // eslint-disable-line security/detect-possible-timing-attacks
-      fieldErrors.confirmPassword = "Las contrasenas no coinciden.";
+      fieldErrors.confirmPassword = "Las contraseñas no coinciden.";
     }
     if (!termsAccepted) {
       fieldErrors.termsAccepted = "Debes aceptar los términos y condiciones y políticas de privacidad.";
@@ -86,7 +86,7 @@ export function buildAuthValidation(mode = "login", form = AUTH_FORM_DEFAULTS) {
     if (!confirmPassword) {
       fieldErrors.confirmPassword = "Confirma tu nueva contraseña.";
     } else if (confirmPassword !== password) { // eslint-disable-line security/detect-possible-timing-attacks
-      fieldErrors.confirmPassword = "Las contrasenas no coinciden.";
+      fieldErrors.confirmPassword = "Las contraseñas no coinciden.";
     }
   } else {
     if (!identifier) fieldErrors.email = "Ingresa tu correo o usuario.";

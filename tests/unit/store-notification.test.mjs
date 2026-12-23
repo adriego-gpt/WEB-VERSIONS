@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { getNotificationPresentation } from "../../src/domain/notifications/presentation.js";
 
 test("routine notices omit redundant headings without hiding their message", () => {
-  for (const title of ["Listo", "Te acompanamos", "Información"]) {
+  for (const title of ["Listo", "Te acompañamos", "Información"]) {
     assert.equal(getNotificationPresentation({ title, message: "Cantidad actualizada." }).title, "");
     assert.equal(getNotificationPresentation({ title }).title, title);
   }

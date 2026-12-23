@@ -212,7 +212,7 @@ export function CouponManagerPanel({
               <article key={coupon.id} className={`coupon-compact-row${isExpanded ? " is-expanded" : ""}`}>
                 <button className="coupon-row-disclosure" type="button" onClick={() => setExpandedCouponId(isExpanded ? "" : coupon.id)} aria-expanded={isExpanded} aria-controls={detailsId}>
                   <span className={`entity-status-dot${coupon.active ? " is-active" : ""}`} />
-                  <span><strong>{coupon.code}</strong><small>{coupon.discountType === "percentage" ? `${coupon.discountValue}%` : currency(coupon.discountValue)} · mínimo ${currency(coupon.minPurchase || 0)}</small></span>
+                  <span><strong>{coupon.code}</strong><small>{coupon.discountType === "percentage" ? `${coupon.discountValue}%` : currency(coupon.discountValue)} · mínimo {currency(coupon.minPurchase || 0)}</small></span>
                   <span>{statusLabel} · {coupon.usageTotal || 0} usos</span>
                   <ChevronDown size={17} aria-hidden="true" />
                 </button>

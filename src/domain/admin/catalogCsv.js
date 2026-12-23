@@ -3,12 +3,28 @@ const MAX_IMPORT_VARIANTS = 500;
 const MAX_TOTAL_PRODUCTS = 250;
 const MAX_VARIANTS_PER_PRODUCT = 120;
 
+// Excel en español suele guardar en Windows-1252; sin esto las tildes llegarían rotas.
+export function decodeCsv(buffer) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buffer);
+  }
+}
+
+function parseDecimal(value) {
+  return Number(String(value ?? "").trim().replace(",", "."));
+}
+
 function parseCsvRows(text = "") {
   const rows = [];
   let row = [];
   let cell = "";
   let quoted = false;
-  const source = String(text || "").replace(/^\uFEFF/, "");
+  const source = String(text || "").replace(/^\uFEFF/, "").replace(/^sep=.\r?\n/i, "");
+  // Excel en español guarda los CSV con punto y coma.
+  const header = source.split(/\r?\n/, 1)[0];
+  const separator = header.split(";").length > header.split(",").length ? ";" : ",";
 
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
@@ -19,7 +35,7 @@ function parseCsvRows(text = "") {
       } else {
         quoted = !quoted;
       }
-    } else if (char === "," && !quoted) {
+    } else if (char === separator && !quoted) {
       row.push(cell.trim());
       cell = "";
     } else if ((char === "\n" || char === "\r") && !quoted) {
@@ -86,7 +102,7 @@ export function parseCatalogCsv(text = "", existingProducts = []) {
     const line = index + 2;
     const name = String(record.nombre || "").trim();
     const sku = String(record.sku || "").trim().toUpperCase().slice(0, 60);
-    const price = Number(String(record.precio || "").replace(",", "."));
+    const price = parseDecimal(record.precio);
     const color = String(record.color || "").trim();
     const size = String(record.talla || "").trim();
     const stock = Number(record.stock);
@@ -118,7 +134,7 @@ export function parseCatalogCsv(text = "", existingProducts = []) {
     const newArrivalRaw = getHeaderValue(record, ["nuevo", "nuevos", "new_arrival", "novedad"]);
 
     const current = grouped.get(key) || {
-      sku, name, basePrice: price, price, oldPrice: Math.max(price, Number(record.precio_anterior) || price),
+      sku, name, basePrice: price, price, oldPrice: Math.max(price, parseDecimal(record.precio_anterior) || price),
       category: String(record.categoria || "General").trim() || "General",
       productType: String(record.tipo || "General").trim() || "General",
       description: String(record.descripcion || "").trim(),
@@ -126,10 +142,10 @@ export function parseCatalogCsv(text = "", existingProducts = []) {
       featured: featuredHeaderPresent ? parseBoolean(featuredRaw, false) : false,
       newArrival: newArrivalHeaderPresent ? parseBoolean(newArrivalRaw, false) : false,
       isPublic: isPublicHeaderPresent ? parseBoolean(isPublicRaw, true) : true,
-      rating: headers.includes("calificacion") ? Math.min(5, Math.max(0, Number(record.calificacion) || 5)) : undefined,
+      rating: headers.includes("calificacion") ? Math.min(5, Math.max(0, parseDecimal(record.calificacion) || 5)) : undefined,
       offerEnabled: headers.includes("oferta_activa") ? parseBoolean(record.oferta_activa) : undefined,
       offerDiscountMode: headers.includes("oferta_modo") ? (String(record.oferta_modo || "percent").toLowerCase() === "amount" ? "amount" : "percent") : undefined,
-      offerDiscountValue: headers.includes("oferta_valor") ? Math.max(0, Number(record.oferta_valor) || 0) : undefined,
+      offerDiscountValue: headers.includes("oferta_valor") ? Math.max(0, parseDecimal(record.oferta_valor) || 0) : undefined,
       imagesByColor: {}, imageViewsByColor: {}, colorSwatches: {}, variants: [], colors: [], sizes: [],
     };
     if (!current.colors.includes(color)) current.colors.push(color);

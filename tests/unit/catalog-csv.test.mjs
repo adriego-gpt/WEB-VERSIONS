@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogToCsv, parseCatalogCsv } from "../../src/domain/admin/catalogCsv.js";
+import { catalogToCsv, decodeCsv, parseCatalogCsv } from "../../src/domain/admin/catalogCsv.js";
 
 const header = "sku,nombre,precio,precio_anterior,categoria,tipo,descripcion,tags,publico,destacado,nuevo,color,talla,stock,imagen_url";
 
@@ -117,3 +117,16 @@ test("parseCatalogCsv admite alias de encabezado y valores flexibles para destac
   assert.equal(result2.products[0].featured, true);
 });
 
+
+test("acepta los CSV de Excel en español: punto y coma, coma decimal y Windows-1252", () => {
+  const csv = "sep=;\r\nnombre;precio;precio_anterior;color;talla;stock;tags;oferta_activa;oferta_valor\r\nBlusa niña;12,50;20,90;Café;M;3;\"Lino;Verano\";si;7,5";
+  const text = decodeCsv(Buffer.from(csv, "latin1"));
+  const result = parseCatalogCsv(text, []);
+  assert.deepEqual(result.errors, []);
+  const [product] = result.products;
+  assert.equal(product.name, "Blusa niña");
+  assert.deepEqual([product.price, product.oldPrice, product.offerDiscountValue], [12.5, 20.9, 7.5]);
+  assert.deepEqual(product.filterTags, ["Lino", "Verano"]);
+  assert.deepEqual(product.colors, ["Café"]);
+  assert.equal(decodeCsv(Buffer.from("Café", "utf8")), "Café");
+});

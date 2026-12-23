@@ -48,7 +48,7 @@ export function ProductDraftPreview({
       <div style={{ padding: 22, display: "grid", gap: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
           <div>
-            <p className="muted" style={{ margin: 0, fontSize: 14 }}>{form.category || "Categoria"}</p>
+            <p className="muted" style={{ margin: 0, fontSize: 14 }}>{form.category || "Categoría"}</p>
             <h4 style={{ margin: "6px 0 0", fontSize: 24 }}>{form.name || "Nombre del producto"}</h4>
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Tipo: {form.productType || "General"}</p>
           </div>
@@ -91,7 +91,7 @@ export function ProductDraftPreview({
                 </button>
               ))
             ) : (
-              <span className="muted">Agrega variantes de color para verlas aqui.</span>
+              <span className="muted">Agrega variantes de color para verlas aquí.</span>
             )}
           </div>
         </div>
