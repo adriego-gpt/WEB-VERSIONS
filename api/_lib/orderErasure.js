@@ -1,4 +1,6 @@
-// Proofs are inline images owned by an order, not catalog media. Erase only
+import { getProofReference } from "./orderProofs.js";
+
+// Proofs are images owned by an order, not catalog media. Erase only
 // that order's records from app-managed snapshots, even if an image is shared.
 export function getOrderErasureChanges(previousStore, nextStore) {
   const nextOrders = new Map((nextStore?.orders || []).map((order) => [String(order.id), order]));
@@ -8,7 +10,8 @@ export function getOrderErasureChanges(previousStore, nextStore) {
     const id = String(order.id);
     const nextOrder = nextOrders.get(id);
     if (!nextOrder) deletedOrderIds.add(id);
-    else if (order.paymentProof && order.paymentProof !== nextOrder.paymentProof) clearedProofOrderIds.add(id);
+    // Moving the same photo out of the order is not a change of proof.
+    else if (order.paymentProof && getProofReference(order) !== getProofReference(nextOrder)) clearedProofOrderIds.add(id);
   }
   return { deletedOrderIds, clearedProofOrderIds };
 }

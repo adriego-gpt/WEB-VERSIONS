@@ -932,7 +932,19 @@ test("critical user/admin flows and security monitoring", async () => {
   });
   assert.equal(transferCheckoutResponse.statusCode, 200);
   assert.equal(transferCheckoutResponse.jsonBody?.order?.paymentMethod, "transfer");
-  assert.equal(transferCheckoutResponse.jsonBody?.order?.paymentProof, BANK_QR_IMAGE);
+  const proofLink = transferCheckoutResponse.jsonBody?.order?.paymentProof || "";
+  assert.match(proofLink, /\/api\/orders\?action=proof&/);
+  const readProof = (overrides = {}) => callApi(ordersHandler, {
+    query: { ...Object.fromEntries(new URL(proofLink, APP_ORIGIN).searchParams), ...overrides },
+  });
+  const proofPhoto = await readProof();
+  assert.equal(proofPhoto.statusCode, 200);
+  assert.equal(proofPhoto.getHeader("content-type"), "image/png");
+  assert.match(proofPhoto.getHeader("cache-control"), /private/);
+  assert.equal(proofPhoto.body, String(Buffer.from(BANK_QR_IMAGE.split(",")[1], "base64")), "the photo is delivered exactly as it was sent");
+  assert.equal((await readProof({ sig: "0".repeat(64) })).statusCode, 403, "a proof cannot be opened without its signature");
+  assert.equal((await readProof({ exp: String(Date.now() + 10 ** 10) })).statusCode, 403, "the validity cannot be extended");
+  assert.equal(JSON.stringify((await readStore()).orders).includes("data:image/"), false, "orders no longer carry the photo");
   assert.equal(transferCheckoutResponse.jsonBody?.order?.paymentBankAccount?.bankName, "Banco Alterno");
 
   const userOrdersWithProofResponse = await callApi(ordersHandler, {
@@ -943,7 +955,7 @@ test("critical user/admin flows and security monitoring", async () => {
   const transferOrderId = String(transferCheckoutResponse.jsonBody?.order?.id || "");
   const transferOrderRecord = (userOrdersWithProofResponse.jsonBody?.orderHistory || [])
     .find((order) => String(order.id || "") === transferOrderId);
-  assert.equal(transferOrderRecord?.paymentProof, BANK_QR_IMAGE, "The proof should remain visible in order history");
+  assert.equal(transferOrderRecord?.paymentProof, proofLink, "The proof should remain visible in order history");
   assert.equal(transferOrderRecord?.paymentBankAccount?.id, "bank-prueba-2");
 
   const stockBeforeDelete = (await readStore()).products.find((product) => product.id === "prod-1").variants[0].stock;

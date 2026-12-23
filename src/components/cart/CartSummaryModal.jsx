@@ -27,6 +27,7 @@ import { motion as Motion, AnimatePresence } from "framer-motion";
 import { ANIMATION } from "../../constants/animation";
 import { currency } from "../../utils/currency";
 import { PickupLocation } from "../orders/PickupLocation";
+import { BankLogo } from "./BankLogo";
 import { normalizeAddressBook } from "../../domain/user/addressBook";
 import { sanitizeLine, sanitizeParagraph, normalizeEntityId, stripDangerousContent } from "../../utils/sanitizers";
 import { normalizeUserPhoneNumber } from "../../utils/phone";
@@ -202,10 +203,10 @@ export function CartSummaryModal({
   const [guestCheckout, setGuestCheckout] = useState(false);
   const needsAccountChoice = requiresLogin && !guestCheckout;
   const [deliveryType, setDeliveryType] = useState("pickup");
-  const [paymentMethod, setPaymentMethod] = useState(() => (
-    transferReady ? PAYMENT_METHODS.transfer : PAYMENT_METHODS.cardLink
-  ));
-  const selectedPaymentMethod = transferReady ? paymentMethod : PAYMENT_METHODS.cardLink;
+  // Empty until the shopper chooses. The banks may arrive after the cart opens,
+  // and that must not leave the card, with its fee, chosen on their behalf.
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const selectedPaymentMethod = transferReady ? (paymentMethod || PAYMENT_METHODS.transfer) : PAYMENT_METHODS.cardLink;
   const [deliveryDraft, setDeliveryDraft] = useState(() => createInitialDeliveryDraft());
   const [selectedSavedAddressId, setSelectedSavedAddressId] = useState(() => (defaultSavedAddress?.id || ""));
   const [useCustomAddress, setUseCustomAddress] = useState(false);
@@ -227,6 +228,7 @@ export function CartSummaryModal({
   const selectedBankAccount = readyBankAccounts.find((account) => account.id === selectedBankAccountId) || null;
   const selectedBankLogoImage = normalizeImageSource(selectedBankAccount?.bankLogoImage || "");
   const bankQrImage = normalizeImageSource(selectedBankAccount?.bankQrImage || "");
+  const [failedQr, setFailedQr] = useState({ src: "", attempt: 0 });
   const checkoutSummaryRef = useRef(null);
   const proofSectionRef = useRef(null);
   const accountCopyTimerRef = useRef(null);
@@ -1180,7 +1182,7 @@ export function CartSummaryModal({
                                 }}
                               >
                                 <span className="checkout-bank-choice-logo" aria-hidden="true">
-                                  {bankLogoImage ? <img src={bankLogoImage} alt="" /> : <Landmark size={18} />}
+                                  <BankLogo src={bankLogoImage} />
                                 </span>
                                 <span>
                                   <strong>{sanitizeLine(account.bankName || "Banco")}</strong>
@@ -1198,7 +1200,7 @@ export function CartSummaryModal({
                         <div className="checkout-bank-copy">
                           <div className="checkout-bank-heading">
                             <span className="checkout-bank-detail-logo" aria-hidden="true">
-                              {selectedBankLogoImage ? <img src={selectedBankLogoImage} alt="" /> : <Landmark size={20} />}
+                              <BankLogo src={selectedBankLogoImage} iconSize={20} />
                             </span>
                             <p className="checkout-bank-name">{sanitizeLine(selectedBankAccount?.bankName || "Banco")}</p>
                           </div>
@@ -1221,7 +1223,12 @@ export function CartSummaryModal({
                           </dl>
                           <p className="checkout-bank-note">Transfiere el total exacto y adjunta el comprobante para que podamos verificar el pago.</p>
                         </div>
-                        {bankQrImage ? (
+                        {bankQrImage && failedQr.src === bankQrImage ? (
+                          <div className="checkout-bank-qr-error" role="status">
+                            <p>El QR no cargó. Puedes transferir con los datos de la cuenta.</p>
+                            <button type="button" className="checkout-bank-copy-btn" onClick={() => setFailedQr(({ attempt }) => ({ src: "", attempt: attempt + 1 }))}>Reintentar</button>
+                          </div>
+                        ) : bankQrImage ? (
                           <button
                             type="button"
                             className="checkout-bank-qr-trigger"
@@ -1237,7 +1244,7 @@ export function CartSummaryModal({
                             }); }}
                             aria-label={`Abrir QR de ${sanitizeLine(selectedBankAccount?.bankName || "la cuenta bancaria")}`}
                           >
-                            <img className="checkout-bank-qr" src={bankQrImage} alt="" />
+                            <img key={failedQr.attempt} className="checkout-bank-qr" src={bankQrImage} alt="" width="116" height="116" onError={() => setFailedQr(({ attempt }) => ({ src: bankQrImage, attempt }))} />
                             <span><ZoomIn size={13} />Ampliar QR</span>
                           </button>
                         ) : null}

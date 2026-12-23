@@ -8,7 +8,7 @@ import {
 } from "./_lib/security.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { fetchWithTimeout } from "./_lib/network.js";
-import { bumpRealtimeMeta, readStore, updateStore } from "./_lib/store.js";
+import { bumpRealtimeMeta, readOrderProof, readStore, updateStore } from "./_lib/store.js";
 import { deleteOrderFromDraft } from "./orders.js";
 import {
   escapeTelegramMarkdown,
@@ -1784,7 +1784,7 @@ export default async function handler(req, res) {
           const bankName = found.paymentBankAccount?.bankName || "";
           const caption = "📸 *Comprobante de Pago*\n━━━━━━━━━━━━━━━━━━━━\n📦 *Pedido:* `" + found.code + "`\n👤 *Cliente:* " + escapeTelegramMarkdown(found.customerName || "Cliente") + "\n💰 *Monto:* *" + currency(found.total ?? found.subtotal) + "*" + (bankName ? "\n🏦 *Banco:* " + escapeTelegramMarkdown(bankName) : "") + `\n━━━━━━━━━━━━━━━━━━━━\n⚡ [Ver en Panel Admin](${getAdminPanelUrl()})`;
 
-          const photoResult = await sendTelegramPhoto(token, senderChatId, found.paymentProof, caption, {
+          const photoResult = await sendTelegramPhoto(token, senderChatId, await readOrderProof(found.paymentProof), caption, {
             reply_markup: {
               inline_keyboard: [[{ text: "↩️ Volver al pedido", callback_data: "proof-close" }]],
             },

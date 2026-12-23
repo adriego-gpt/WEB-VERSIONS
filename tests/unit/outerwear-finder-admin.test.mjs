@@ -34,11 +34,15 @@ test("saving moves the finder photo out of the settings without blocking the oth
     fs.readFile(new URL("../../src/components/catalog/OuterwearFinder.jsx", import.meta.url), "utf8"),
   ]);
   const save = app.slice(app.indexOf("const saveStoreConfiguration = async"), app.indexOf("const saveMaintenanceConfiguration = async"));
-  const upload = save.indexOf("await uploadPreparedCatalogImage(dataUrlToBlob(finderImage))");
+  const move = app.slice(app.indexOf("const moveInlineImages = async"), app.indexOf("const handleBankImageUpload = async"));
+  const upload = save.indexOf("await moveInlineImages([");
 
-  assert.ok(upload > save.indexOf("isLegacyInlineCatalogImage(finderImage)"));
-  assert.ok(upload < save.indexOf("await syncCatalogSnapshot("), "the photo is uploaded before the settings are sent");
-  assert.match(save, /catch \{[^}]*finderImagePending = true;/, "a failed upload keeps the photo and lets the settings go on");
+  assert.ok(upload >= 0 && upload < save.indexOf("await syncCatalogSnapshot("), "the photos are uploaded before the settings are sent");
+  assert.match(save, /nextStoreSettings\.outerwearFinder\.image,\s*\.\.\.nextStoreSettings\.heroSlides\.map/, "the finder and every cover photo are moved");
+  assert.match(move, /migrateLegacyCatalogImages\(sources/, "a failed upload keeps the photo and lets the settings go on");
+  assert.match(save, /storeImages\.pending \? "warning" : "success"/);
+  const keepsCover = save.indexOf("heroSlides.some((slide) => isLegacyInlineCatalogImage(slide.image))");
+  assert.ok(keepsCover > upload && keepsCover < save.indexOf("await syncCatalogSnapshot("), "a cover photo that was not uploaded is never sent, so it is not lost");
   assert.match(admin, /!hasStoreDraftChanges && !outerwearFinderImageIsInline/, "an old photo can be moved without other edits");
   assert.match(component, /getResponsiveImageSources\(image, \[480, 640, 960\]\)/);
   assert.match(component, /onError=\{\(event\) => applyImageFallback/);

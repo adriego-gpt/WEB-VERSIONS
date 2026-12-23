@@ -6,6 +6,7 @@ import { fetchWithTimeout } from "./_lib/network.js";
 import { notifyIndexNowInProduction } from "./_lib/indexNow.js";
 import { FILE_SECURITY } from "../src/constants/product.js";
 import { bumpRealtimeMeta, getStoreBackend, readStore, updateStore } from "./_lib/store.js";
+import { withProofLinks } from "./_lib/orderProofs.js";
 import { requireAdminCsrf, resolveAdminAuth } from "./_lib/adminAuth.js";
 import { sanitizeRestock, commitRestock } from './_lib/inventoryRestock.js';
 import { commitDocumentOperation, listDocuments } from './_lib/inventoryDocuments.js';
@@ -325,7 +326,7 @@ export default async function handler(req, res) {
 
     if (canReadPrivateCatalog) {
       payload.coupons = sanitizedCatalog.coupons;
-      payload.orderHistory = sanitizeArray(store.orders);
+      payload.orderHistory = withProofLinks(sanitizeArray(store.orders), req);
       payload.physicalStockEvents = sanitizePhysicalStockEvents(store.physicalStockEvents);
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     } else if (isPublicRead) {
@@ -543,7 +544,7 @@ export default async function handler(req, res) {
     data: {
       products: sanitizedCatalog.products,
       coupons: sanitizedCatalog.coupons,
-      orderHistory: sanitizeArray(nextStore.orders),
+      orderHistory: withProofLinks(sanitizeArray(nextStore.orders), req),
       physicalStockEvents: sanitizePhysicalStockEvents(nextStore.physicalStockEvents),
       contactSettings: sanitizedCatalog.contactSettings || null,
       storeSettings: sanitizedCatalog.storeSettings || null,

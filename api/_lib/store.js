@@ -6,12 +6,15 @@ import { fetchWithTimeout } from "./network.js";
 import { getOrderErasureChanges, sanitizeOrderBackup } from "./orderErasure.js";
 import { expireReservations } from "./checkoutReservations.js";
 import { expirePendingOrders, hasExpiredOrders, syncOrderDeadline } from "./orderExpiry.js";
+import { detachOrderProofs, getProofId } from "./orderProofs.js";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "store.json");
+const PROOFS_DIR = path.join(DATA_DIR, "proofs");
 const STORE_KEY = String(process.env.STORE_STATE_KEY || "adriego:store:v1").trim();
 const STORE_REALTIME_KEY = `${STORE_KEY}:realtime`;
 const STORE_LOCK_KEY = `${STORE_KEY}:lock`;
+const getProofKey = (id) => `${STORE_KEY}:proof:${id}`;
 const STORE_LOCK_TTL_SECONDS = Math.max(4, Number(process.env.STORE_LOCK_TTL_SECONDS) || 8);
 const STORE_LOCK_MAX_WAIT_MS = Math.max(400, Number(process.env.STORE_LOCK_MAX_WAIT_MS) || 2600);
 const STORE_LOCK_RETRY_MS = Math.max(40, Number(process.env.STORE_LOCK_RETRY_MS) || 110);
@@ -224,12 +227,15 @@ async function prepareOrderBackupCleanup(store, previousStore) {
   return { changes, commands };
 }
 
-async function writeKvStore(store, previousStore = null, cleanup = null) {
+async function writeKvStore(store, previousStore = null, cleanup = null, proofs = null) {
   const realtime = store?.meta?.realtime && typeof store.meta.realtime === "object"
     ? store.meta.realtime
     : DEFAULT_STORE.meta.realtime;
   await runKvTransaction([
     ...(cleanup?.commands || []),
+    // The photo and the order that refers to it are saved or erased together.
+    ...(proofs?.save || []).map(({ id, image }) => ["SET", getProofKey(id), image]),
+    ...(proofs?.erase || []).map((id) => ["DEL", getProofKey(id)]),
     ...(previousStore && previousStore.meta.realtime.catalogVersion !== store.meta.realtime.catalogVersion
       ? [["SET", `${STORE_KEY}:backup:${previousStore.meta.realtime.catalogVersion % 3}`,
         JSON.stringify(cleanup ? sanitizeOrderBackup(previousStore, cleanup.changes) : previousStore)]]
@@ -377,6 +383,15 @@ async function writeFileStore(store) {
   await fs.writeFile(DATA_FILE, JSON.stringify(store, null, 2), "utf8");
 }
 
+/** The photo behind the reference of an order, or the value itself when it is not a reference. */
+async function readOrderProof(value = "") {
+  const id = getProofId(value);
+  if (!id) return String(value || "");
+  assertStoreConfigured();
+  if (isKvConfigured()) return String(await runKvCommand("GET", getProofKey(id)) || "");
+  return fs.readFile(path.join(PROOFS_DIR, id), "utf8").catch(() => "");
+}
+
 async function readRawStore() {
   assertStoreConfigured();
   if (isKvConfigured()) {
@@ -427,20 +442,19 @@ async function readRealtimeMeta() {
   return store.meta.realtime;
 }
 
-async function persistStore(nextStore) {
-  assertStoreConfigured();
-  const normalized = normalizeStore(nextStore);
-  if (isKvConfigured()) {
-    await writeKvStore(normalized);
-    return normalized;
-  }
-
+async function persistFileStore(nextStore, previousStore) {
+  const { orders, save, erase } = detachOrderProofs(nextStore.orders, previousStore.orders);
+  const detached = { ...nextStore, orders };
   try {
-    await writeFileStore(normalized);
+    if (save.length) await fs.mkdir(PROOFS_DIR, { recursive: true });
+    await Promise.all(save.map(({ id, image }) => fs.writeFile(path.join(PROOFS_DIR, id), image, "utf8")));
+    await writeFileStore(detached);
+    await Promise.all(erase.map((id) => fs.rm(path.join(PROOFS_DIR, id), { force: true })));
+    return detached;
   } catch {
-    globalThis.__ADRIEGO_MEMORY_STORE__ = clone(normalized);
+    globalThis.__ADRIEGO_MEMORY_STORE__ = clone(nextStore);
+    return nextStore;
   }
-  return normalized;
 }
 
 async function updateStore(mutator) {
@@ -454,11 +468,13 @@ async function updateStore(mutator) {
       const mutated = await mutator(draft);
       const next = normalizeStore(mutated ?? draft);
       syncOrderDeadline(next);
+      const { orders, ...proofs } = detachOrderProofs(next.orders, current.orders);
+      next.orders = orders;
       const cleanup = await prepareOrderBackupCleanup(next, current);
       if (!await renewKvLock(lockToken)) {
         throw new Error("kv-lock-lost");
       }
-      await writeKvStore(next, current, cleanup);
+      await writeKvStore(next, current, cleanup, proofs);
       return next;
     } finally {
       await releaseKvLock(lockToken);
@@ -474,7 +490,7 @@ async function updateStore(mutator) {
       const mutated = await mutator(draft);
       const next = normalizeStore(mutated ?? draft);
       syncOrderDeadline(next);
-      return persistStore(next);
+      return persistFileStore(next, current);
     });
   return writeQueue;
 }
@@ -484,6 +500,7 @@ export {
   getStoreBackend,
   isKvConfigured,
   requiresPersistentStore,
+  readOrderProof,
   readStore,
   readRealtimeMeta,
   runKvCommand,

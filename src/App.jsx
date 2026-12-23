@@ -89,7 +89,7 @@ import {
   syncMaintenanceState,
   updateServerOrder,
 } from "./services/serverStateService";
-import { dataUrlToBlob, uploadCatalogProductImage, uploadPreparedCatalogImage } from "./services/blobImageService";
+import { confirmImageOpens, dataUrlToBlob, uploadCatalogProductImage, uploadPreparedCatalogImage } from "./services/blobImageService";
 import { uploadCatalogImageFiles } from "./domain/admin/catalogImageUpload";
 import { isLegacyInlineCatalogImage, migrateLegacyCatalogImages } from "./domain/admin/legacyImageMigration";
 import { useBodyScrollLock } from "./hooks/useBodyScrollLock";
@@ -1845,6 +1845,9 @@ export default function App() {
     currentUserStateVersion: 0,
   });
   const hasAppliedCatalogSnapshotRef = useRef(false);
+  // Whether the catalog on screen includes hidden garments and coupons. Without
+  // them nothing may be saved: the server would take them as deleted.
+  const hasCompleteCatalogRef = useRef(false);
   const storageBackendWarningShownRef = useRef(false);
   const adminTouchWarningShownRef = useRef(false);
   const resetLinkHandledRef = useRef(false);
@@ -3176,11 +3179,13 @@ export default function App() {
 
   const applyCatalogStateFromServer = useCallback((data = {}, { source = "remote" } = {}) => {
     const incomingCatalogVersion = Number(data.catalogVersion);
+    const isCompleteCatalog = Array.isArray(data.coupons);
     if (!shouldApplyCatalogSnapshot({
       appliedVersion: realtimeSyncVersionsRef.current.catalog,
       incomingVersion: incomingCatalogVersion,
       hasAppliedSnapshot: hasAppliedCatalogSnapshotRef.current,
       source,
+      completesCatalog: isCompleteCatalog && !hasCompleteCatalogRef.current,
     })) return false;
     if (Number.isInteger(incomingCatalogVersion) && incomingCatalogVersion >= 0) {
       realtimeSyncVersionsRef.current.catalog = Math.max(
@@ -3263,6 +3268,7 @@ export default function App() {
       filterTagRecordsRef.current = nextFilterTagRecords;
     }
     hasAppliedCatalogSnapshotRef.current = true;
+    hasCompleteCatalogRef.current = isCompleteCatalog;
     setCatalogLoaded(true);
     setCatalogError("");
     return true;
@@ -3277,6 +3283,15 @@ export default function App() {
           message: isAdmin
             ? "Espera a que la tienda termine de cargar y vuelve a guardar."
             : "Necesitas una sesión admin activa para sincronizar cambios.",
+        };
+      }
+      if (!hasCompleteCatalogRef.current) {
+        const complete = await getCatalogState({ admin: true, preferCache: false, force: true });
+        if (complete.ok && complete.data) applyCatalogStateFromServer(complete.data);
+        return {
+          ok: false,
+          skipped: true,
+          message: "Acabamos de cargar tus prendas ocultas y cupones. Revisa y vuelve a guardar.",
         };
       }
 
@@ -3739,7 +3754,8 @@ export default function App() {
           expiresAt: Number(result.session.expiresAt) || 0,
           issuedAt: Number(result.session.issuedAt) || Date.now(),
         });
-        const catalogResult = await getCatalogState({ admin: true, preferCache: false, force: true });
+        // Opening the panel already asks for this same data: one download serves both.
+        const catalogResult = await getCatalogState({ admin: true, preferCache: false, maxAgeMs: 5000 });
         if (!cancelled && catalogResult.ok && catalogResult.data) {
           applyCatalogStateFromServer(catalogResult.data);
           setCatalogReady(true);
@@ -7931,6 +7947,26 @@ export default function App() {
     }
   };
 
+  // Inside the settings, every visitor downloads these images before seeing the
+  // store. Those that cannot be uploaded stay as they are and are tried next time.
+  const moveInlineImages = async (images, { original = false } = {}) => {
+    const sources = [...new Set(images.filter(isLegacyInlineCatalogImage))];
+    const { images: moved, failures } = await migrateLegacyCatalogImages(sources, {
+      uploadOne: async (source) => {
+        const url = await uploadPreparedCatalogImage(dataUrlToBlob(source));
+        if (!original) return url;
+        // A QR must arrive exactly as it was loaded, never compressed again, and
+        // the previous one is only replaced once the new address really opens.
+        const exactUrl = new URL(url);
+        exactUrl.searchParams.set("tr", "orig-true");
+        await confirmImageOpens(exactUrl.href);
+        return exactUrl.href;
+      },
+    });
+    const byImage = new Map(sources.map((source, index) => [source, moved[index]]));
+    return { replace: (image) => byImage.get(image) || image, pending: failures.length, moved: sources.length - failures.length };
+  };
+
   const handleBankImageUpload = async (accountId, field, event) => {
     if (field !== "bankLogoImage" && field !== "bankQrImage") return;
     const inputElement = event.target;
@@ -8423,6 +8459,22 @@ export default function App() {
     setEditorError("");
     setEditorMessage("");
     setContactSyncFeedback({ tone: "warning", message: "Guardando cuentas bancarias y datos de contacto..." });
+    const bankImages = await moveInlineImages(
+      normalizeBankAccounts(nextContactSettings.paymentSettings).flatMap((account) => [account.bankLogoImage, account.bankQrImage]),
+      { original: true },
+    );
+    if (bankImages.moved) {
+      const withMovedImages = (paymentSettings) => withBankAccounts(
+        paymentSettings,
+        normalizeBankAccounts(paymentSettings, { keepEmpty: true, preserveWhitespace: true }).map((account) => ({
+          ...account,
+          bankLogoImage: bankImages.replace(account.bankLogoImage),
+          bankQrImage: bankImages.replace(account.bankQrImage),
+        })),
+      );
+      nextContactSettings.paymentSettings = withMovedImages(nextContactSettings.paymentSettings);
+      setContactDraft((previous) => ({ ...previous, paymentSettings: withMovedImages(previous.paymentSettings) }));
+    }
     const previousContactSettings = contactSettingsRef.current;
     const previousStoreSettings = storeSettingsRef.current;
     contactSettingsRef.current = nextContactSettings;
@@ -8490,11 +8542,17 @@ export default function App() {
       catalogSyncErrorShownRef.current = false;
       const syncedAt = new Date().toISOString();
       setEditorMessage("Las cuentas bancarias y los datos de contacto quedaron guardados.");
-      showToastMessage("Datos guardados correctamente.", "success");
-      setContactSyncFeedback({
-        tone: "success",
-        message: `Guardado en servidor: ${formatAdminTimestamp(syncedAt)}`,
-      });
+      if (bankImages.pending) {
+        const message = "Datos guardados. Algún logo o QR no se pudo aligerar; guarda de nuevo para reintentarlo.";
+        showToastMessage(message, "warning");
+        setContactSyncFeedback({ tone: "warning", message });
+      } else {
+        showToastMessage("Datos guardados correctamente.", "success");
+        setContactSyncFeedback({
+          tone: "success",
+          message: `Guardado en servidor: ${formatAdminTimestamp(syncedAt)}`,
+        });
+      }
     } finally {
       setContactSaveBusy(false);
     }
@@ -8525,20 +8583,27 @@ export default function App() {
     setEditorMessage("Guardando ajustes, tarifas y portada...");
     setEditorError("");
     try {
-      const finderImage = nextStoreSettings.outerwearFinder.image;
-      let finderImagePending = false;
-      if (isLegacyInlineCatalogImage(finderImage)) {
-        // Inside the settings, every visitor downloads the photo before seeing the store.
-        try {
-          const image = await uploadPreparedCatalogImage(dataUrlToBlob(finderImage));
-          nextStoreSettings.outerwearFinder = { ...nextStoreSettings.outerwearFinder, image };
-          setStoreDraft((previous) => (previous.outerwearFinder?.image === finderImage
-            ? { ...previous, outerwearFinder: { ...previous.outerwearFinder, image } }
-            : previous));
-        } catch {
-          // The other settings must not wait for the photo: it stays as it was.
-          finderImagePending = true;
-        }
+      const storeImages = await moveInlineImages([
+        nextStoreSettings.outerwearFinder.image,
+        ...nextStoreSettings.heroSlides.map((slide) => slide.image),
+      ]);
+      if (storeImages.moved) {
+        const withMovedImages = (settings) => ({
+          ...settings,
+          outerwearFinder: { ...settings.outerwearFinder, image: storeImages.replace(settings.outerwearFinder?.image) },
+          heroSlides: (settings.heroSlides || []).map((slide) => ({ ...slide, image: storeImages.replace(slide.image) })),
+        });
+        Object.assign(nextStoreSettings, withMovedImages(nextStoreSettings));
+        setStoreDraft(withMovedImages);
+      }
+      if (nextStoreSettings.heroSlides.some((slide) => isLegacyInlineCatalogImage(slide.image))) {
+        // The server only accepts addresses for the cover: sent like this, the
+        // photo would be lost and a stock one would take its place.
+        const message = "No pudimos subir la foto de portada. Tus cambios siguen aquí; vuelve a guardar.";
+        setEditorMessage("");
+        setEditorError(message);
+        showToastMessage(message, "error");
+        return;
       }
       const syncResult = await syncCatalogSnapshot({
         storeSettings: nextStoreSettings,
@@ -8569,9 +8634,9 @@ export default function App() {
       setStoreDraft(confirmedStoreSettings);
       setEditorMessage("Ajustes de tienda guardados correctamente.");
       setEditorError("");
-      showToastMessage(finderImagePending
-        ? "Ajustes guardados. La fotografía no se pudo aligerar; guarda de nuevo para reintentarlo."
-        : "Portada, envíos y mantenimiento guardados y sincronizados.", finderImagePending ? "warning" : "success");
+      showToastMessage(storeImages.pending
+        ? "Ajustes guardados. Alguna fotografía no se pudo aligerar; guarda de nuevo para reintentarlo."
+        : "Portada, envíos y mantenimiento guardados y sincronizados.", storeImages.pending ? "warning" : "success");
     } catch {
       setEditorMessage("");
       setEditorError("No pudimos guardar la configuración. Revisa tu conexión y vuelve a intentarlo.");

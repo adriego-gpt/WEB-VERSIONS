@@ -140,6 +140,10 @@ test("order erasure cleans all existing backups and the newly created backup ato
     return draft;
   });
   const before = JSON.parse(values.get(key));
+  assert.equal(values.get(key).includes("data:image/"), false, "photos are not kept inside the store");
+  const [deletedProof, keptProof] = before.orders.map((order) => order.paymentProof);
+  const proofKey = (reference) => `${key}:proof:${reference.split(":")[1]}`;
+  assert.equal(await storeModule.readOrderProof(deletedProof), "data:image/png;base64,dGVzdA==");
   for (let index = 0; index < 3; index += 1) values.set(`${key}:backup:${index}`, JSON.stringify(before));
   await storeModule.updateStore((draft) => {
     draft.orders = draft.orders.filter((order) => order.id !== "test-delete");
@@ -149,23 +153,29 @@ test("order erasure cleans all existing backups and the newly created backup ato
   for (const snapshotKey of [key, ...[0, 1, 2].map((index) => `${key}:backup:${index}`)]) {
     const snapshot = JSON.parse(values.get(snapshotKey));
     assert.equal(snapshot.orders.some((order) => order.id === "test-delete"), false);
-    assert.equal(snapshot.orders[0].paymentProof, "data:image/png;base64,dGVzdA==");
+    assert.equal(snapshot.orders[0].paymentProof, keptProof);
     assert.deepEqual(snapshot.products, before.products);
   }
+  assert.equal(values.has(proofKey(deletedProof)), false, "the photo is erased with its order");
+  assert.equal(await storeModule.readOrderProof(deletedProof), "");
+  assert.equal(await storeModule.readOrderProof(keptProof), "data:image/png;base64,dGVzdA==");
   const transaction = calls.findLast((call) => call.url.endsWith("/multi-exec"));
   assert.ok(transaction.body.some((command) => command[1] === key));
   assert.ok(transaction.body.some((command) => command[1] === `${key}:realtime`));
+  assert.ok(transaction.body.some((command) => command[0] === "DEL" && command[1] === proofKey(deletedProof)));
   assert.equal(transaction.body.filter((command) => command[1].includes(":backup:")).length, 4);
 });
 
 test("proof replacement erases old backup images but preserves the replacement", async () => {
   const key = "adriego:store:v1";
+  const previousProof = JSON.parse(values.get(key)).orders[0].paymentProof;
   await storeModule.updateStore((draft) => {
     draft.orders[0].paymentProof = "data:image/png;base64,bmV3";
     storeModule.bumpRealtimeMeta(draft, ["orders"]);
     return draft;
   });
-  assert.equal(JSON.parse(values.get(key)).orders[0].paymentProof, "data:image/png;base64,bmV3");
+  assert.equal(await storeModule.readOrderProof(JSON.parse(values.get(key)).orders[0].paymentProof), "data:image/png;base64,bmV3");
+  assert.equal(await storeModule.readOrderProof(previousProof), "", "the replaced photo is erased");
   for (let index = 0; index < 3; index += 1) {
     assert.equal(JSON.parse(values.get(`${key}:backup:${index}`)).orders[0].paymentProof, "");
   }

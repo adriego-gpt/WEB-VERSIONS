@@ -6822,6 +6822,18 @@ body,
   overflow: auto;
 }
 
+.image-lightbox-error {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  color: #fff;
+  text-align: center;
+}
+
+.image-lightbox-error p {
+  margin: 0;
+}
+
 .image-lightbox-stage img {
   display: block;
   width: auto;
@@ -12358,6 +12370,27 @@ body,
   background: #fff;
 }
 
+.checkout-bank-qr-error {
+  width: 116px;
+  min-height: 116px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: var(--radius-md);
+  background: #fff;
+  display: grid;
+  gap: 8px;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+
+.checkout-bank-qr-error p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
 .checkout-bank-qr-trigger {
   width: 116px;
   border: 0;
@@ -17072,7 +17105,8 @@ body:has(.admin-workspace-root) {
       justify-self: center;
     }
 
-    .checkout-bank-qr-trigger {
+    .checkout-bank-qr-trigger,
+    .checkout-bank-qr-error {
       width: min(180px, 100%);
       justify-self: center;
     }

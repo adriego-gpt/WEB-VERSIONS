@@ -29,7 +29,7 @@ export function getStoreSeo(store = {}, origin) {
   const settings = normalizeSeoSettings(source.seoSettings);
   const brandName = text(source.brandName, 80) || "Adriego Store";
   const absolute = (url, fallback) => new URL(url || fallback, `${origin}/`).href;
-  const faviconUrl = absolute(settings.faviconUrl, "/adriego-icon.png");
+  const faviconUrl = absolute(settings.faviconUrl, "/adriego-icon-192.png");
   const logoUrl = absolute(settings.logoUrl, "/adriego-logo.png");
   const imageUrl = absolute(settings.imageUrl, "/adriego-share.jpg");
   return {

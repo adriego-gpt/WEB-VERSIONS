@@ -175,6 +175,17 @@ async function uploadPreparedCatalogImage(imageBlob, options = {}) {
   return safeUrl;
 }
 
+function confirmImageOpens(url, { timeoutMs = 15_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const fail = () => reject(new Error("La imagen subida todavía no se puede abrir."));
+    const timer = setTimeout(fail, timeoutMs);
+    image.onload = () => { clearTimeout(timer); resolve(url); };
+    image.onerror = () => { clearTimeout(timer); fail(); };
+    image.src = url;
+  });
+}
+
 async function uploadCatalogProductImage(file, options = {}) {
   const { optimizeFn = fileToDataUrl, ...uploadOptions } = options;
   const optimizedDataUrl = await optimizeFn(file, CATALOG_IMAGE_OPTIMIZATION);
@@ -189,6 +200,7 @@ export {
   IMAGEKIT_UPLOAD_URL,
   PRODUCT_IMAGE_UPLOAD_ENDPOINT,
   buildProductImagePathname,
+  confirmImageOpens,
   dataUrlToBlob,
   normalizeImageKitUrl,
   requestImageKitUploadAuthorization,

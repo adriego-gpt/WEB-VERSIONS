@@ -6,6 +6,8 @@ import { createUid, normalizeImageSource, sanitizeLine } from "../../utils";
 import { ImageLightbox } from "../ui/ImageLightbox";
 import { AdminSectionHeader } from "./AdminSectionHeader";
 
+const isInline = (image = "") => String(image || "").startsWith("data:image/");
+
 export function BankAccountsPanel({
   contactDraft,
   setContactDraft,
@@ -181,7 +183,7 @@ export function BankAccountsPanel({
                       </div>
                       <label className="entity-field">
                         <span>URL del logo <small>(opcional)</small></span>
-                        <input className="input" placeholder="https://.../logo.png" value={account.bankLogoImage || ""} onChange={(event) => updateBankAccount(account.id, "bankLogoImage", event.target.value)} />
+                        <input className="input" placeholder={isInline(account.bankLogoImage) ? "Logo cargado; se publicará al guardar" : "https://.../logo.png"} value={isInline(account.bankLogoImage) ? "" : (account.bankLogoImage || "")} onChange={(event) => updateBankAccount(account.id, "bankLogoImage", event.target.value)} />
                       </label>
                       <div className="bank-account-media-actions">
                         <label className="btn btn-outline admin-file-btn" aria-disabled={bankQrUploadBusy}>
@@ -202,7 +204,7 @@ export function BankAccountsPanel({
                       </div>
                       <label className="entity-field">
                         <span>URL de la imagen QR</span>
-                        <input className="input" placeholder="https://.../qr.png" value={account.bankQrImage} onChange={(event) => updateBankAccount(account.id, "bankQrImage", event.target.value)} />
+                        <input className="input" placeholder={isInline(account.bankQrImage) ? "QR cargado; se publicará al guardar" : "https://.../qr.png"} value={isInline(account.bankQrImage) ? "" : account.bankQrImage} onChange={(event) => updateBankAccount(account.id, "bankQrImage", event.target.value)} />
                       </label>
                       <div className="bank-account-media-actions">
                         <label className="btn btn-outline admin-file-btn" aria-disabled={bankQrUploadBusy}>

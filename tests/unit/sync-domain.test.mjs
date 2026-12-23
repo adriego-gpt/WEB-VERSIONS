@@ -152,6 +152,16 @@ describe('Realtime Sync Domain Calculations (src/domain/sync/syncCalculations.js
       true,
     );
     assert.equal(
+      shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 42, completesCatalog: true }),
+      true,
+      'el catálogo completo reemplaza al público de la misma versión',
+    );
+    assert.equal(
+      shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 41, completesCatalog: true }),
+      false,
+      'uno más antiguo nunca',
+    );
+    assert.equal(
       shouldApplyCatalogSnapshot({ appliedVersion: 42, incomingVersion: 42, source: 'confirmed-write' }),
       true,
     );

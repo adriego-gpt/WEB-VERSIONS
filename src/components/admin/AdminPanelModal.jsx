@@ -10,6 +10,7 @@ import { ImageLightbox } from '../ui/ImageLightbox';
 import { OrderStatusProgress } from '../orders/OrderStatusProgress';
 import { normalizeOrderStatusForOrder, formatOrderDate, getOrderStatusMeta, getOrderStatusOptions } from '../../domain/orders/status';
 import { getOrderSlaMeta, getNextOrderAction } from '../../domain/orders/orderAttention.js';
+import { getProofImageSource, isUploadedProof } from '../../domain/orders/paymentProof.js';
 import { getImagesForColor } from '../../domain/products/variants';
 import { pruneSelection } from '../../domain/admin/selection';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
@@ -1988,7 +1989,7 @@ export function AdminPanelModal({
                                 {products.map((product) => <option key={product.id} value={String(product.id)}>{product.name}</option>)}
                               </select></label>
                               <label className="entity-field"><span>URL externa (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={slide.targetUrl || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, targetUrl: event.target.value } : entry) }))} /></label>
-                              <label className="entity-field"><span>URL de imagen (opcional)</span><input className="input" type="url" maxLength={2048} placeholder="https://…" value={slide.image || ""} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, image: event.target.value } : entry) }))} /></label>
+                              <label className="entity-field"><span>URL de imagen (opcional)</span><input className="input" type="url" maxLength={2048} placeholder={String(slide.image || "").startsWith("data:image/") ? "Foto cargada; se publicará al guardar" : "https://…"} value={String(slide.image || "").startsWith("data:image/") ? "" : (slide.image || "")} onChange={(event) => setStoreDraft((previous) => ({ ...previous, heroSlides: (previous.heroSlides || []).map((entry) => entry.id === slide.id ? { ...entry, image: event.target.value } : entry) }))} /></label>
                             </div>
                           </details>
                         ))}
@@ -2428,12 +2429,12 @@ export function AdminPanelModal({
                                         type="button"
                                         className="admin-proof-attachment"
                                         onClick={() => setProofPreview({
-                                          src: normalizeImageSource(order.paymentProof) || FALLBACK_IMAGE,
+                                          src: getProofImageSource(order.paymentProof),
                                           alt: `Comprobante ${order.code}`,
                                           title: `Comprobante · ${order.code}`,
                                         })}
                                       >
-                                        <img src={normalizeImageSource(order.paymentProof) || FALLBACK_IMAGE} alt="" width="52" height="52" loading="lazy" decoding="async" />
+                                        <img src={getProofImageSource(order.paymentProof)} alt="" width="52" height="52" loading="lazy" decoding="async" />
                                         <span><strong>Comprobante adjunto</strong><small><ZoomIn size={13} />Ver en tamaño completo</small></span>
                                       </button>
                                     ) : (
@@ -2443,7 +2444,7 @@ export function AdminPanelModal({
                                       <summary>Opciones avanzadas (URL directa)</summary>
                                       <label className="entity-field">
                                         <span>URL del comprobante</span>
-                                        <input className="input" placeholder="https://…" value={order.paymentProof || ""} onChange={(event) => updateOrderPaymentProof(order.id, event.target.value)} />
+                                        <input className="input" placeholder={isUploadedProof(order.paymentProof) ? "Hay una foto guardada; un enlace la reemplaza" : "https://…"} value={isUploadedProof(order.paymentProof) ? "" : (order.paymentProof || "")} onChange={(event) => updateOrderPaymentProof(order.id, event.target.value)} />
                                       </label>
                                     </details>
                                   </div>

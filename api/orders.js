@@ -1,6 +1,7 @@
 
 import { sanitizePosSalePayload, commitPosSale } from './_lib/posSale.js';
-import { bumpRealtimeMeta, readStore, updateStore } from "./_lib/store.js";
+import { bumpRealtimeMeta, readOrderProof, readStore, updateStore } from "./_lib/store.js";
+import { decodeProofImage, readProofRequest, withProofLinks } from "./_lib/orderProofs.js";
 import { sanitizeOrderPatch } from "./_lib/storeSanitizers.js";
 import { toCustomerOrder } from "./_lib/customerOrders.js";
 import { readGuestSession } from "./_lib/guestSession.js";
@@ -232,12 +233,42 @@ export default async function handler(req, res) {
     return;
   }
 
+  const clientIp = getClientIp(req);
+  const action = normalizeLine(req.query?.action || "list").toLowerCase();
+
+  if (action === "proof") {
+    if (req.method !== "GET") {
+      res.status(405).json({ ok: false, message: "Method not allowed" });
+      return;
+    }
+    const proofRateLimit = await consumeRateLimit("orders-proof-ip", clientIp, 600, 10 * 60 * 1000, { endpoint: ENDPOINT_NAME, ip: clientIp });
+    if (!proofRateLimit.ok) {
+      res.setHeader("Retry-After", String(Math.ceil(proofRateLimit.retryAfterMs / 1000)));
+      res.status(429).json({ ok: false, message: "Too many requests" });
+      return;
+    }
+    // The link is signed and only travels inside the orders of its owner or the store.
+    const proofId = readProofRequest(req.query);
+    if (!proofId) {
+      res.status(403).json({ ok: false, message: "El enlace del comprobante no es válido o ya venció." });
+      return;
+    }
+    const proof = decodeProofImage(await readOrderProof(`stored-proof:${proofId}`));
+    if (!proof) {
+      res.status(404).json({ ok: false, message: "El comprobante ya no está disponible." });
+      return;
+    }
+    res.setHeader("Content-Type", proof.contentType);
+    res.setHeader("Content-Length", String(proof.bytes.length));
+    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("Cache-Control", "private, max-age=600");
+    res.status(200).end(proof.bytes);
+    return;
+  }
+
   const adminAuth = await resolveAdminAuth(req);
   const userSession = getUserSession(req);
   const isAdmin = Boolean(adminAuth);
-  const clientIp = getClientIp(req);
-
-  const action = normalizeLine(req.query?.action || "list").toLowerCase();
 
   if (action === "list") {
     if (req.method !== "GET") {
@@ -273,7 +304,7 @@ export default async function handler(req, res) {
       : orders.filter((order) => String(order.customerId || "") === userId);
     res.status(200).json({
       ok: true,
-      orderHistory: isAdmin ? visibleOrders : visibleOrders.map(toCustomerOrder),
+      orderHistory: withProofLinks(isAdmin ? visibleOrders : visibleOrders.map(toCustomerOrder), req),
       guestId: !isAdmin && !sessionUser ? guest?.sub || "" : "",
     });
     return;
@@ -343,7 +374,7 @@ export default async function handler(req, res) {
       stockEvents,
       replayed,
       catalogVersion: Number(nextStore?.meta?.realtime?.catalogVersion || 0),
-      orderHistory: Array.isArray(nextStore?.orders) ? nextStore.orders : [],
+      orderHistory: withProofLinks(nextStore?.orders, req),
     });
     return;
   }
@@ -379,7 +410,7 @@ export default async function handler(req, res) {
       res.status(503).json({ ok: false, message: "No pudimos completar la eliminación de los pedidos y sus adjuntos. Inténtalo nuevamente." });
       return;
     }
-    res.status(200).json({ ok: true, deleted: deletedIds.length, deletedIds, missingIds, warning: [...new Set(warnings)].join(" "), orderHistory: Array.isArray(nextStore.orders) ? nextStore.orders : [] });
+    res.status(200).json({ ok: true, deleted: deletedIds.length, deletedIds, missingIds, warning: [...new Set(warnings)].join(" "), orderHistory: withProofLinks(nextStore.orders, req) });
     return;
   }
   const orderId = normalizeLine(body.orderId || "");
@@ -493,7 +524,7 @@ export default async function handler(req, res) {
 
     res.status(200).json({
       ok: true,
-      orderHistory: Array.isArray(nextStore.orders) ? nextStore.orders : [],
+      orderHistory: withProofLinks(nextStore.orders, req),
       message: responseMessage || "",
       warning: responseWarning || "",
     });
@@ -518,7 +549,7 @@ export default async function handler(req, res) {
       return;
     }
 
-    res.status(200).json({ ok: true, orderHistory: Array.isArray(nextStore.orders) ? nextStore.orders : [] });
+    res.status(200).json({ ok: true, orderHistory: withProofLinks(nextStore.orders, req) });
     return;
   }
 

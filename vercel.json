@@ -12,7 +12,7 @@
       ]
     },
     {
-      "source": "/(adriego-icon.png|adriego-logo.png|adriego-share.jpg|favicon.svg|manifest.json|og-cover.jpg|llms.txt|762a2b370a8eaa34badf3cf58c7e7d37.txt)",
+      "source": "/(adriego-icon.png|adriego-icon-192.png|adriego-icon-512.png|adriego-logo.png|adriego-share.jpg|favicon.svg|manifest.json|og-cover.jpg|llms.txt|762a2b370a8eaa34badf3cf58c7e7d37.txt)",
       "headers": [
         {
           "key": "Cache-Control",

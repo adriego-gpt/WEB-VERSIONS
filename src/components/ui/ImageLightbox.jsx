@@ -1,7 +1,6 @@
-import React, { useId, useRef } from "react";
+import React, { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { FALLBACK_IMAGE } from "../../constants/product";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { useOverlayHistory } from "../../hooks/useOverlayHistory";
 import { useModalA11y } from "../../hooks/useModalA11y";
@@ -9,6 +8,8 @@ import { useModalA11y } from "../../hooks/useModalA11y";
 export function ImageLightbox({ open, src, alt = "Imagen ampliada", title = "Vista completa", onClose }) {
   const closeButtonRef = useRef(null);
   const titleId = useId();
+  const [failed, setFailed] = useState({ src: "", attempt: 0 });
+  const hasFailed = Boolean(src) && failed.src === src;
   const visible = Boolean(open && src);
   const containerRef = useModalA11y(visible, onClose, { initialFocusRef: closeButtonRef });
   useBodyScrollLock(visible);
@@ -26,15 +27,14 @@ export function ImageLightbox({ open, src, alt = "Imagen ampliada", title = "Vis
           </button>
         </div>
         <div className="image-lightbox-stage">
-          <img
-            src={src}
-            alt={alt}
-            decoding="async"
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.src = FALLBACK_IMAGE;
-            }}
-          />
+          {hasFailed ? (
+            <div className="image-lightbox-error" role="alert">
+              <p>No pudimos cargar la imagen. Revisa tu conexión.</p>
+              <button type="button" className="btn btn-outline" onClick={() => setFailed(({ attempt }) => ({ src: "", attempt: attempt + 1 }))}>Reintentar</button>
+            </div>
+          ) : (
+            <img key={failed.attempt} src={src} alt={alt} decoding="async" onError={() => setFailed(({ attempt }) => ({ src, attempt }))} />
+          )}
         </div>
       </div>
     </div>,

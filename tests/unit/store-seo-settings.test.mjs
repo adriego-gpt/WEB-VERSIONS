@@ -15,7 +15,7 @@ const settings = { brandName: "Adriego Boutique", seoSettings: {
 test("legacy settings retain the current default search identity", () => {
   const result = getStoreSeo({}, origin);
   assert.equal(result.title, "Adriego Store | Ropa, colores y tallas");
-  assert.equal(result.faviconUrl, `${origin}/adriego-icon.png`);
+  assert.equal(result.faviconUrl, `${origin}/adriego-icon-192.png`);
   assert.equal(result.logoUrl, `${origin}/adriego-logo.png`);
   assert.equal(result.imageUrl, `${origin}/adriego-share.jpg`);
   assert.equal(getStoreSeo(null, origin).title, result.title);

@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Copy, ExternalLink, MapPin, MessageCircle, Package, S
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import { formatOrderDate, normalizeOrderStatusForOrder } from "../../domain/orders/status";
 import { currency } from "../../utils/currency";
+import { getProofImageSource } from "../../domain/orders/paymentProof.js";
 import { normalizeImageSource } from "../../utils/fileUpload";
 import { getCourierTrackingUrl } from "../../utils/courierTracking";
 import { FALLBACK_IMAGE } from "../../constants";
@@ -192,8 +193,8 @@ export function OrdersModal({
                         <div className="order-detail-heading"><div><span>Pago</span><h4>{getPaymentMethodLabel(selectedOrder)}</h4></div></div>
                         {selectedOrder.paymentBankAccount?.bankName ? <p className="order-detail-muted">Banco elegido: {selectedOrder.paymentBankAccount.bankName}</p> : null}
                         {selectedOrder.paymentProof ? (
-                          <button type="button" className="order-proof-attachment" onClick={() => setProofPreview({ src: normalizeImageSource(selectedOrder.paymentProof) || FALLBACK_IMAGE, alt: `Comprobante ${selectedOrder.code}`, title: `Comprobante · ${selectedOrder.code}` })}>
-                            <img src={normalizeImageSource(selectedOrder.paymentProof) || FALLBACK_IMAGE} alt="" width="56" height="56" loading="lazy" decoding="async" />
+                          <button type="button" className="order-proof-attachment" onClick={() => setProofPreview({ src: getProofImageSource(selectedOrder.paymentProof), alt: `Comprobante ${selectedOrder.code}`, title: `Comprobante · ${selectedOrder.code}` })}>
+                            <img src={getProofImageSource(selectedOrder.paymentProof)} alt="" width="56" height="56" loading="lazy" decoding="async" />
                             <span><strong>Comprobante enviado</strong><small>Ver comprobante</small></span><ZoomIn size={16} aria-hidden="true" />
                           </button>
                         ) : <p className="order-detail-muted">No hay un comprobante adjunto.</p>}

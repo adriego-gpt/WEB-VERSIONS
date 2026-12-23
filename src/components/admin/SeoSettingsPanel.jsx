@@ -50,7 +50,7 @@ export function SeoSettingsPanel({ settings, onSave }) {
   const origin = getPublicSiteOrigin(import.meta.env.VITE_PUBLIC_SITE_URL);
   const preview = getStoreSeo(draft, origin);
   const previewAssets = {
-    faviconUrl: draft.seoSettings.faviconUrl ? preview.faviconUrl : "/adriego-icon.png",
+    faviconUrl: draft.seoSettings.faviconUrl ? preview.faviconUrl : "/adriego-icon-192.png",
     logoUrl: draft.seoSettings.logoUrl ? preview.logoUrl : "/adriego-logo.png",
     imageUrl: draft.seoSettings.imageUrl ? preview.imageUrl : "/adriego-share.jpg",
   };

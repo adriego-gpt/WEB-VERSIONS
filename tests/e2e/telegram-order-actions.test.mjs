@@ -20,7 +20,7 @@ globalThis.fetch = async (url, options) => {
 };
 const webhookUrl = pathToFileURL(path.join(root, "api/telegram-webhook.js")).href;
 const { default: handler, buildPendingOrdersView } = await import(webhookUrl);
-const { readStore, updateStore } = await import(pathToFileURL(path.join(root, "api/_lib/store.js")).href);
+const { readOrderProof, readStore, updateStore } = await import(pathToFileURL(path.join(root, "api/_lib/store.js")).href);
 const { buildTelegramOrderKeyboard } = await import(pathToFileURL(path.join(root, "api/_lib/notifications.js")).href);
 after(async () => {
   globalThis.fetch = originalFetch;
@@ -136,7 +136,7 @@ test("deletion survives a cold webhook import, cleans its order and restores sto
   await callback(confirm, { overrideHandler: coldHandler });
   const store = await readStore();
   assert.deepEqual(store.orders.map((entry) => entry.id), ["keep-order"]);
-  assert.equal(store.orders[0].paymentProof, order().paymentProof, "another order's proof stays intact");
+  assert.equal(await readOrderProof(store.orders[0].paymentProof), order().paymentProof, "another order's proof stays intact");
   assert.equal(await stock(), 5);
   assert.equal(store.products[0].stockBySize.M, 5);
   assert.match(lastView().text, /eliminado/);

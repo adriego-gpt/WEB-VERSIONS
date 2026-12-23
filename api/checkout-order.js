@@ -5,6 +5,7 @@ import { getReservedProducts, reservationCartKey, syncReservationDeadline } from
 import { checkHoldLimits, getHoldSource } from "./_lib/holdLimits.js";
 import { ensureGuestSession } from "./_lib/guestSession.js";
 import { bumpRealtimeMeta, readStore, updateStore } from "./_lib/store.js";
+import { withProofLinks } from "./_lib/orderProofs.js";
 import { ORDER_PAYMENT_TTL_MS } from "./_lib/orderExpiry.js";
 import { dispatchOrderNotifications } from "./_lib/notifications.js";
 import { toCustomerOrderResponse } from "./_lib/customerOrders.js";
@@ -379,7 +380,7 @@ export default async function handler(req, res) {
 
   let responsePayload = null;
 
-  await updateStore((draft) => {
+  const savedStore = await updateStore((draft) => {
     const users = Array.isArray(draft.users) ? draft.users : [];
     const user = isGuest
       ? { id: guestSession.sub, name: guestName, phone: guestPhone, email: "" }
@@ -700,7 +701,16 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (responsePayload.order && !responsePayload.idempotentReplay) {
+  // From here on, the order as it was saved: the photo is no longer inside it.
+  const savedOrders = new Map((savedStore?.orders || []).map((order) => [String(order.id), order]));
+  const [order] = withProofLinks([savedOrders.get(String(responsePayload.order.id)) || responsePayload.order], req);
+  responsePayload = {
+    ...responsePayload,
+    order,
+    orderHistory: withProofLinks(responsePayload.orderHistory.map((entry) => savedOrders.get(String(entry.id)) || entry), req),
+  };
+
+  if (!responsePayload.idempotentReplay) {
     try {
       await dispatchOrderNotifications(responsePayload.order, {
         lowStockAlerts: responsePayload.lowStockAlerts,

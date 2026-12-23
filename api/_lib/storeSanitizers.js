@@ -7,6 +7,7 @@ import { normalizeCouponList } from "../../src/services/couponService.js";
 import { normalizeCardFeePercent } from "../../src/domain/orders/payment.js";
 import { normalizeBankAccounts } from "../../src/domain/contact/paymentSettings.js";
 import { getProductColorSwatch, normalizeProductColorHex } from "../../src/utils/productColor.js";
+import { isProofLink } from "./orderProofs.js";
 import {
   isValidEmail,
   normalizeImageSource,
@@ -433,7 +434,7 @@ function sanitizeOrderPatch(rawPatch = {}) {
     next.courierName = normalizeLine(rawPatch.courierName).slice(0, 80);
   }
 
-  if (rawPatch?.paymentProof != null) {
+  if (rawPatch?.paymentProof != null && !isProofLink(rawPatch.paymentProof)) {
     next.paymentProof = normalizeImageSource(rawPatch.paymentProof);
   }
 

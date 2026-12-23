@@ -117,12 +117,16 @@ export function calculateSyncTriggers(previousVersions = {}, nextVersions = {}, 
  * applied, only a newer revision may replace it. The one exception is the
  * response to the save that just completed: it is the server-confirmed source
  * of truth even though the client has already advanced its known revision.
+ *
+ * The public catalog leaves out hidden garments and coupons. When the panel gets
+ * the complete one with that same revision, it must still replace the public one.
  */
 export function shouldApplyCatalogSnapshot({
   appliedVersion,
   incomingVersion,
   hasAppliedSnapshot = Number.isInteger(Number(appliedVersion)),
   source = "remote",
+  completesCatalog = false,
 } = {}) {
   if (source === "confirmed-write") return true;
 
@@ -137,7 +141,7 @@ export function shouldApplyCatalogSnapshot({
   // A response without a revision cannot prove that it is newer.
   if (!hasIncomingVersion) return false;
   if (!hasAppliedVersion) return true;
-  return incoming > applied;
+  return completesCatalog ? incoming >= applied : incoming > applied;
 }
 
 /**
