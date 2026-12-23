@@ -9704,6 +9704,7 @@ export default function App() {
 
       <ExternalFeaturedProductMarquee
         products={featuredProducts}
+        paused={shouldPauseHeroAutoplay}
         catalogReady={catalogReady}
         onOpenDetail={openProductDetail}
       />

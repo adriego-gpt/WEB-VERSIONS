@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
-import { getPurchaseConditions } from "../../src/domain/products/purchasePolicy.js";
+import { getPurchaseConditions, PURCHASE_CONDITIONS_NOTE } from "../../src/domain/products/purchasePolicy.js";
 import { getDistinctiveLabels, getProductBadgeKinds } from "../../src/domain/products/catalogPresentation.js";
 
 const read = (path) => fs.readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 
 test("purchase conditions match the exchange policy", async () => {
-  const text = (options) => getPurchaseConditions(options).map(({ term, detail }) => `${term}: ${detail}`).join("\n");
-  assert.match(text({ onSale: true }), /Venta final: .*no tiene cambios/);
+  const text = (options) => getPurchaseConditions(options).map(({ title, detail }) => `${title}: ${detail}`).join("\n");
+  assert.match(text({ onSale: true }), /Oferta sin cambios: Es venta final/);
   assert.doesNotMatch(text({ onSale: true }), /7 días/);
-  assert.match(text(), /7 días.*piezas únicas y las ofertas no tienen cambio/s);
+  assert.match(text(), /7 días para cambiarla/);
+  assert.match(PURCHASE_CONDITIONS_NOTE, /piezas únicas y las ofertas no tienen cambio/);
   assert.match(text(), /No devolvemos dinero/);
-  const [policy, modal] = await Promise.all([read("src/components/modals/LegalModal.jsx"), read("src/components/products/ProductModal.jsx")]);
+  const [policy, label] = await Promise.all([read("src/components/modals/LegalModal.jsx"), read("src/components/products/PurchaseConditions.jsx")]);
   assert.match(policy, /7 días calendario/);
-  assert.match(modal, /href="\/legal\/cambios"/);
+  assert.match(label, /href="\/legal\/cambios"/);
 });
 
 test("the store shows no ratings that customers never gave", async () => {

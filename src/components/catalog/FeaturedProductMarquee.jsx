@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { MemoShowcaseProductCard } from "./ShowcaseProductCard";
 import { CatalogSkeletonCard } from "./CatalogSkeletonCard";
 
-export function FeaturedProductMarquee({ products = [], catalogReady, onOpenDetail }) {
+export function FeaturedProductMarquee({ products = [], paused = false, catalogReady, onOpenDetail }) {
   const sectionRef = useRef(null);
   const trackRef = useRef(null);
   const firstGroupRef = useRef(null);
@@ -109,6 +109,7 @@ export function FeaturedProductMarquee({ products = [], catalogReady, onOpenDeta
 
   const shouldAutoAnimate = (
     catalogReady
+    && !paused
     && hasProducts
     && isInView
     && isDocumentVisible

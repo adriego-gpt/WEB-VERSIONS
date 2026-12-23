@@ -22,7 +22,7 @@ import { triggerHaptic } from "../../utils/haptics";
 import { clampImagePan, zoomImageAtPoint } from "../../domain/products/imageZoom";
 import { getOptimizedImageSource, getResponsiveImageSources, applyImageFallback } from "../../domain/products/imageSources.js";
 import { createFrameQueue } from "../../utils/frameQueue.js";
-import { getPurchaseConditions } from "../../domain/products/purchasePolicy.js";
+import { PurchaseConditions } from "./PurchaseConditions.jsx";
 import { preserveCartSelection } from "../../domain/orders/cartEditing.js";
 import whatsappIconUrl from "../../assets/social/whatsapp.svg";
 import instagramIconUrl from "../../assets/social/instagram.svg";
@@ -834,15 +834,7 @@ export function ProductModal({
               )}
             </div>
 
-            <dl className="product-modal-conditions">
-              {getPurchaseConditions({ onSale: discount > 0 }).map(({ term, detail }) => (
-                <div key={term}>
-                  <dt>{term}</dt>
-                  <dd>{detail}</dd>
-                </div>
-              ))}
-            </dl>
-            <a className="product-modal-conditions-link" href="/legal/cambios" target="_blank" rel="noopener noreferrer">Ver la política completa y tus derechos</a>
+            <PurchaseConditions onSale={discount > 0} whatsappLink={contactSettings.whatsappLink} />
 
             {recommendations.length > 0 && onOpenRecommendation && (
               <section className="product-modal-related" aria-labelledby="product-related-title">
