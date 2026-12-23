@@ -14,7 +14,7 @@ const assets = [
 ];
 
 function createDraft(settings = {}) {
-  return { brandName: settings.brandName || "Adriego Store", brandLabel: settings.brandLabel || "Luxury Fashion", seoSettings: normalizeSeoSettings(settings.seoSettings) };
+  return { brandName: settings.brandName || "Adriego Store", brandLabel: settings.brandLabel || "Chompas y abrigos", seoSettings: normalizeSeoSettings(settings.seoSettings) };
 }
 
 async function validateIcon(file) {
@@ -112,7 +112,7 @@ export function SeoSettingsPanel({ settings, onSave }) {
         <legend>Marca y resultado de búsqueda</legend>
         <p className="seo-intro">Personaliza cómo se identifica tu tienda. El nombre también cambia en la cabecera de la web.</p>
         <label className="entity-field"><span>Nombre de la marca</span><input className="input" value={draft.brandName} maxLength={80} required onChange={event => update("brandName", event.target.value)} /></label>
-        <label className="entity-field"><span>Texto sobre el nombre en la cabecera</span><input className="input" value={draft.brandLabel} maxLength={80} onChange={event => update("brandLabel", event.target.value)} /><small>Vacío usa el texto predeterminado: Luxury Fashion.</small></label>
+        <label className="entity-field"><span>Texto sobre el nombre en la cabecera</span><input className="input" value={draft.brandLabel} maxLength={80} onChange={event => update("brandLabel", event.target.value)} /><small>Vacío usa el texto predeterminado: Chompas y abrigos.</small></label>
         <label className="entity-field"><span>Nombre alternativo (opcional)</span><input className="input" value={draft.seoSettings.alternateName} maxLength={80} placeholder="Por ejemplo: Adriego" onChange={event => updateSeo("alternateName", event.target.value)} /></label>
         <label className="entity-field"><span>Título de la página principal</span><input className="input" value={draft.seoSettings.title} maxLength={100} placeholder={getStoreSeo({ brandName: draft.brandName }, origin).title} onChange={event => updateSeo("title", event.target.value)} /><small>Déjalo vacío para usar el título automático. Como guía, procura unas 50–60 letras.</small></label>
         <label className="entity-field"><span>Descripción para buscadores</span><textarea className="textarea" rows={4} maxLength={320} value={draft.seoSettings.description} placeholder={getStoreSeo({ brandName: draft.brandName }, origin).description} onChange={event => updateSeo("description", event.target.value)} /><small>{draft.seoSettings.description.length}/320 caracteres · Como guía, unas 150–160 letras. Vacío usa la descripción automática.</small></label>

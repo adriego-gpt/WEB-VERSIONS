@@ -242,10 +242,6 @@ export function ProductEditorPanel({
                 <input className="input" value={form.category} onChange={(event) => onFieldChange("category", event.target.value)} placeholder="Ej. Mujer" />
               </label>
               <label className="product-editor-field">
-                <span className="product-editor-field-label">Calificación</span>
-                <input className="input" type="number" min="0" max="5" step="0.1" value={form.rating} onChange={(event) => onFieldChange("rating", event.target.value)} placeholder="0 a 5" />
-              </label>
-              <label className="product-editor-field">
                 <span className="product-editor-field-label">Precio actual</span>
                 <input className="input" type="number" min="0" value={form.price} onChange={(event) => onFieldChange("price", event.target.value.replace("-", ""))} placeholder="0.00" />
               </label>

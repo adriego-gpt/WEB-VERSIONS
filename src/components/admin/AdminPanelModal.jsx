@@ -1418,7 +1418,6 @@ export function AdminPanelModal({
 
                       <input className="input" type="number" placeholder="Precio actual" value={productForm.price} onChange={(event) => handleProductFieldChange("price", event.target.value)} />
                       <input className="input" type="number" placeholder="Precio anterior" value={productForm.oldPrice} onChange={(event) => handleProductFieldChange("oldPrice", event.target.value)} />
-                      <input className="input" type="number" min="0" max="5" step="0.1" placeholder="Rating" value={productForm.rating} onChange={(event) => handleProductFieldChange("rating", event.target.value)} />
                       <div className="admin-full"><textarea className="textarea" placeholder="Descripcion" value={productForm.description} onChange={(event) => handleProductFieldChange("description", event.target.value)} /></div>
 
                       <div className="admin-full surface">

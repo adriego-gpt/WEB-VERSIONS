@@ -1,13 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import {
   X,
-  Star,
   ChevronLeft,
   ChevronRight,
   Eye,
-  Truck,
-  RotateCcw,
-  ShieldCheck,
   ShoppingBag,
   Minus,
   Plus,
@@ -26,6 +22,7 @@ import { triggerHaptic } from "../../utils/haptics";
 import { clampImagePan, zoomImageAtPoint } from "../../domain/products/imageZoom";
 import { getOptimizedImageSource, getResponsiveImageSources, applyImageFallback } from "../../domain/products/imageSources.js";
 import { createFrameQueue } from "../../utils/frameQueue.js";
+import { getPurchaseConditions } from "../../domain/products/purchasePolicy.js";
 import { preserveCartSelection } from "../../domain/orders/cartEditing.js";
 import whatsappIconUrl from "../../assets/social/whatsapp.svg";
 import instagramIconUrl from "../../assets/social/instagram.svg";
@@ -73,6 +70,7 @@ function RecommendationImage({ source }) {
 }
 
 export function ProductModal({
+  distinctiveLabels,
   product,
   selection,
   onClose,
@@ -711,8 +709,7 @@ export function ProductModal({
                 </div>
                 <div className="product-modal-badges">
                   {discount > 0 && <span className="badge badge-offer">-{discount}%</span>}
-                  <span className="badge badge-light"><Star size={13} fill="currentColor" /> {product.rating || "4.9"}</span>
-                  {product.newArrival && <span className="badge badge-dark">Nuevo</span>}
+                  {product.newArrival && distinctiveLabels?.newArrival !== false && <span className="badge badge-dark">Nuevo</span>}
                 </div>
               </div>
             </div>
@@ -837,25 +834,15 @@ export function ProductModal({
               )}
             </div>
 
-            <div className="product-modal-trust-strip">
-              <div className="product-modal-trust-item">
-                <Truck size={17} strokeWidth={1.5} className="trust-icon" />
-                <span className="trust-title">Envíos Seguros</span>
-                <span className="trust-subtitle">Coordina tu horario por WhatsApp</span>
-              </div>
-              <div className="product-modal-trust-divider" aria-hidden="true" />
-              <div className="product-modal-trust-item">
-                <RotateCcw size={17} strokeWidth={1.5} className="trust-icon" />
-                <span className="trust-title">Cambios Fáciles</span>
-                <span className="trust-subtitle">Asesoría directa</span>
-              </div>
-              <div className="product-modal-trust-divider" aria-hidden="true" />
-              <div className="product-modal-trust-item">
-                <ShieldCheck size={17} strokeWidth={1.5} className="trust-icon" />
-                <span className="trust-title">Compra Confiable</span>
-                <span className="trust-subtitle">Garantía oficial</span>
-              </div>
-            </div>
+            <dl className="product-modal-conditions">
+              {getPurchaseConditions({ onSale: discount > 0 }).map(({ term, detail }) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{detail}</dd>
+                </div>
+              ))}
+            </dl>
+            <a className="product-modal-conditions-link" href="/legal/cambios" target="_blank" rel="noopener noreferrer">Ver la política completa y tus derechos</a>
 
             {recommendations.length > 0 && onOpenRecommendation && (
               <section className="product-modal-related" aria-labelledby="product-related-title">

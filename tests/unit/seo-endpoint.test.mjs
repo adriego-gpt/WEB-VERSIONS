@@ -267,7 +267,7 @@ test("SEO endpoint tests", async (t) => {
     const fallbackHome = createMockResponse();
     await seoHandler({ query: { path: "/" } }, fallbackHome);
     assert.match(fallbackHome.data, /<link rel="preload" as="image" fetchpriority="high"/);
-    assert.match(fallbackHome.data, /photo-1445205170230-053b83016050/);
+    assert.match(fallbackHome.data, /098f2536-cac9-4258-a037-b6b1990494fe/);
   });
 
   await t.test("rejects write methods and sends restrictive security headers", async () => {

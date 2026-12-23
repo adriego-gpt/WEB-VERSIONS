@@ -17,10 +17,17 @@ export function syncProductSelections(products = [], previousSelections = {}) {
   }));
 }
 
-export function getProductBadgeKinds(product = {}, discount = 0) {
+/** A label carried by most of the catalog no longer sets a garment apart. */
+export function getDistinctiveLabels(products = []) {
+  const visible = products.filter((product) => product.isPublic !== false);
+  const isDistinctive = (key) => visible.filter((product) => product[key]).length <= visible.length / 2;
+  return { featured: isDistinctive("featured"), newArrival: isDistinctive("newArrival") };
+}
+
+export function getProductBadgeKinds(product = {}, discount = 0, labels = { featured: true, newArrival: true }) {
   const badges = [];
   if (product.offerEnabled && discount > 0) badges.push("offer");
-  if (product.featured) badges.push("featured");
-  if (product.newArrival) badges.push("new");
+  if (product.featured && labels.featured) badges.push("featured");
+  if (product.newArrival && labels.newArrival) badges.push("new");
   return badges;
 }

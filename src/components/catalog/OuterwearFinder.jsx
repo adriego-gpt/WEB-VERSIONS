@@ -1,33 +1,23 @@
-import { createElement, useState } from "react";
-import { ArrowRight, RotateCcw, Snowflake, Wind } from "lucide-react";
-
-const OUTERWEAR_OPTION_ICONS = Object.freeze({
-  peluche: Snowflake,
-  reversible: RotateCcw,
-  ligera: Wind,
-});
+import { useState } from "react";
 
 const FALLBACK_OPTIONS = Object.freeze([
   {
     id: "peluche",
     label: "Acolchado con peluche",
-    description: "Calidez suave para días fríos",
+    description: "Con capucha de peluche, para los días más fríos",
     query: "peluche",
-    Icon: Snowflake,
   },
   {
     id: "reversible",
     label: "Gabardina reversible",
-    description: "Dos estilos en una sola prenda",
+    description: "Se usa por los dos lados",
     query: "reversible gabardina",
-    Icon: RotateCcw,
   },
   {
     id: "ligera",
     label: "Chompa ligera",
-    description: "Versátil para todos los días",
+    description: "Más liviana, para todos los días",
     query: "chompa",
-    Icon: Wind,
   },
 ]);
 
@@ -39,7 +29,6 @@ export function OuterwearFinder({ settings = {}, ready = true, onApplySelection,
     ...fallback,
     ...(configuredOptions.find((option) => option?.id === fallback.id) || configuredOptions[index] || {}),
     id: fallback.id,
-    Icon: OUTERWEAR_OPTION_ICONS[fallback.id],
   }));
   const [selectedId, setSelectedId] = useState(options[0].id);
   const selectedOption = options.find((option) => option.id === selectedId) || options[0];
@@ -78,12 +67,12 @@ export function OuterwearFinder({ settings = {}, ready = true, onApplySelection,
 
         <div className="outerwear-finder-content">
           <div className="outerwear-finder-copy">
-            <h2 id="outerwear-finder-heading">{settings.title || "Encuentra tu abrigo ideal"}</h2>
-            <p>{settings.description || "Elige el estilo que buscas y te mostraremos las prendas disponibles."}</p>
+            <h2 id="outerwear-finder-heading">{settings.title || "¿Qué abrigo buscas?"}</h2>
+            <p>{settings.description || "Elige un estilo y te mostramos lo que hay en la tienda."}</p>
           </div>
 
           <div className="outerwear-finder-options" role="radiogroup" aria-label="Tipo de abrigo">
-            {options.map(({ id, label, description, Icon }, index) => {
+            {options.map(({ id, label, description }, index) => {
               const isSelected = id === selectedId;
               return (
                 <button
@@ -97,9 +86,6 @@ export function OuterwearFinder({ settings = {}, ready = true, onApplySelection,
                   onClick={() => setSelectedId(id)}
                   onKeyDown={(event) => handleOptionKeyDown(event, index)}
                 >
-                  <span className="outerwear-finder-option-icon" aria-hidden="true">
-                    {createElement(Icon, { size: 24, strokeWidth: 1.7 })}
-                  </span>
                   <span className="outerwear-finder-option-copy">
                     <strong>{label}</strong>
                     <small>{description}</small>
@@ -116,8 +102,7 @@ export function OuterwearFinder({ settings = {}, ready = true, onApplySelection,
               className="outerwear-finder-submit"
               onClick={() => onApplySelection(selectedOption)}
             >
-              {settings.primaryCta || "Ver mi selección"}
-              <ArrowRight size={19} aria-hidden="true" />
+              {settings.primaryCta || "Ver estas prendas"}
             </button>
             <button type="button" className="outerwear-finder-browse" onClick={onBrowseAll}>
               {settings.secondaryCta || "Ver catálogo completo"}

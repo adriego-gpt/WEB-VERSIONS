@@ -1,1 +1,1 @@
-export const DEFAULT_HERO_IMAGE = "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=1400&q=80";
+export const DEFAULT_HERO_IMAGE = "https://ik.imagekit.io/adriegostore/catalog/products/2026-09/098f2536-cac9-4258-a037-b6b1990494fe_2EtfygcwO.webp";

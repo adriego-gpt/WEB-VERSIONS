@@ -160,7 +160,7 @@ import instagramIconUrl from "./assets/social/instagram.svg";
 import facebookIconUrl from "./assets/social/facebook.svg";
 import tiktokIconUrl from "./assets/social/tiktok.svg";
 import { getProductColorSwatch, normalizeProductColorHex } from "./utils/productColor";
-import { syncProductSelections } from "./domain/products/catalogPresentation";
+import { getDistinctiveLabels, syncProductSelections } from "./domain/products/catalogPresentation";
 import { saveCatalogPrincipalColor } from "./domain/admin/catalogPrincipalColor.js";
 import { getResponsiveImageSources, applyImageFallback } from "./domain/products/imageSources.js";
 import "./App.css";
@@ -538,9 +538,9 @@ const defaultContactSettings = {
 };
 
 const defaultStoreSettings = {
-  brandLabel: "Luxury Fashion",
+  brandLabel: "Chompas y abrigos",
   brandName: "Adriego Store",
-  heroBadgeText: "Estilo seleccionado para ti",
+  heroBadgeText: "Centro Comercial El Tejar, Quito",
   primaryCtaText: "Explorar colección",
   offerLabel: "Ofertas",
   offerPercentage: 30,
@@ -550,16 +550,16 @@ const defaultStoreSettings = {
   footerTitle: "¿Necesitas ayuda para elegir?",
   footerText: "Escríbenos para consultar tallas, colores, disponibilidad o el estado de tu pedido.",
   outerwearFinder: {
-    title: "Encuentra tu abrigo ideal",
-    description: "Elige el estilo que buscas y te mostraremos las prendas disponibles.",
+    title: "¿Qué abrigo buscas?",
+    description: "Elige un estilo y te mostramos lo que hay en la tienda.",
     image: "/editorial/outerwear-finder.png",
     imageAlt: "Tres modelos luciendo una gabardina, un acolchado con peluche y una chompa ligera",
-    primaryCta: "Ver mi selección",
+    primaryCta: "Ver estas prendas",
     secondaryCta: "Ver catálogo completo",
     options: [
-      { id: "peluche", label: "Acolchado con peluche", description: "Calidez suave para días fríos", query: "peluche" },
-      { id: "reversible", label: "Gabardina reversible", description: "Dos estilos en una sola prenda", query: "reversible gabardina" },
-      { id: "ligera", label: "Chompa ligera", description: "Versátil para todos los días", query: "chompa" },
+      { id: "peluche", label: "Acolchado con peluche", description: "Con capucha de peluche, para los días más fríos", query: "peluche" },
+      { id: "reversible", label: "Gabardina reversible", description: "Se usa por los dos lados", query: "reversible gabardina" },
+      { id: "ligera", label: "Chompa ligera", description: "Más liviana, para todos los días", query: "chompa" },
     ],
   },
   automationSettings: {
@@ -574,25 +574,25 @@ const defaultStoreSettings = {
   heroSlides: [
     {
       id: "slide-1",
-      title: "Nueva colección",
-      subtitle: "Prendas versátiles para crear looks con personalidad.",
+      title: "Una gabardina, dos lados",
+      subtitle: "Beige por fuera, celeste acolchado por dentro. Úsala del lado que quieras.",
       image: DEFAULT_HERO_IMAGE,
       linkedProductId: "",
       targetUrl: "",
     },
     {
       id: "slide-2",
-      title: "Encuentra tu próximo look",
-      subtitle: "Explora colores, cortes y detalles para combinar a tu manera.",
-      image: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1400&q=80",
+      title: "Larga y con capucha de peluche",
+      subtitle: "La Clásica Larga viene en azul marino, vino, negro, beige, menta y palo de rosa.",
+      image: "https://ik.imagekit.io/adriegostore/catalog/products/2026-09/a19b43f2-66fb-4e30-ba06-80cb1de4e318_woN1ee9hd.webp",
       linkedProductId: "",
       targetUrl: "",
     },
     {
       id: "slide-3",
-      title: "Compra a tu ritmo",
-      subtitle: "Guarda tus favoritos, arma tu pedido y elige cómo pagar.",
-      image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=1400&q=80",
+      title: "Chompa Estrella 3/4",
+      subtitle: "Acolchada, sin peluche y con forro interior estampado de estrellas.",
+      image: "https://ik.imagekit.io/adriegostore/catalog/products/2026-09/d10def46-e6c1-4c2c-a679-6cda23a7fb08_Opk-cjGAw.webp",
       linkedProductId: "",
       targetUrl: "",
     },
@@ -1088,8 +1088,8 @@ function mergeStoreSettings(rawSettings = {}) {
     ),
     heroSlides: incomingSlides.map((slide, index) => {
       const defaultSlide = defaultStoreSettings.heroSlides[index] || {
-        title: "Descubre tu próximo look",
-        subtitle: "Explora la colección y encuentra prendas para combinar a tu manera.",
+        title: "Chompas y abrigos",
+        subtitle: "Mira los modelos, colores y tallas disponibles.",
         image: FALLBACK_IMAGE,
       };
       const legacyTitles = ["Nueva coleccion", "Looks que convierten", "Compra rapida"];
@@ -2457,7 +2457,6 @@ export default function App() {
 
     if (sortBy === "precio-asc") list = [...list].sort((a, b) => a.price - b.price);
     if (sortBy === "precio-desc") list = [...list].sort((a, b) => b.price - a.price);
-    if (sortBy === "rating") list = [...list].sort((a, b) => b.rating - a.rating);
     if (sortBy === "nuevos") list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
     if (sortBy === "destacados") list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
 
@@ -2540,18 +2539,20 @@ export default function App() {
     [products],
   );
 
+  const distinctiveLabels = useMemo(() => getDistinctiveLabels(products), [products]);
+
   const featuredProducts = useMemo(() => {
     const publicFeatured = products.filter((product) => product.isPublic !== false && product.featured);
     if (publicFeatured.length > 0) {
       return [...publicFeatured].sort((a, b) => {
         const stockDiff = Number(hasProductAvailableStock(b)) - Number(hasProductAvailableStock(a));
         if (stockDiff !== 0) return stockDiff;
-        return (Number(b.newArrival) - Number(a.newArrival)) || ((Number(b.rating) || 0) - (Number(a.rating) || 0));
+        return (Number(b.newArrival) - Number(a.newArrival));
       });
     }
     const fallbackInStock = stockReadyProducts
       .filter((product) => !product.featured)
-      .sort((left, right) => (Number(right.newArrival) - Number(left.newArrival)) || ((Number(right.rating) || 0) - (Number(left.rating) || 0)));
+      .sort((left, right) => (Number(right.newArrival) - Number(left.newArrival)));
     return fallbackInStock.slice(0, 8);
   }, [products, stockReadyProducts]);
 
@@ -2576,11 +2577,10 @@ export default function App() {
         const score = (anchorTypes.size && anchorTypes.has(normalizedType) ? 4 : 0)
           + (anchorCategories.size && anchorCategories.has(normalizedCategory) ? 2 : 0)
           + (product.featured ? 1.4 : 0)
-          + (product.newArrival ? 1.1 : 0)
-          + ((Number(product.rating) || 0) / 5);
+          + (product.newArrival ? 1.1 : 0);
         return { product, score };
       })
-      .sort((left, right) => right.score - left.score || right.product.rating - left.product.rating);
+      .sort((left, right) => right.score - left.score);
 
     return scoredProducts.slice(0, 10).map((entry) => entry.product);
   }, [cart, stockReadyProducts, productsById, productTypeFilter, selectedProduct]);
@@ -2777,7 +2777,6 @@ export default function App() {
     if (sortBy !== "destacados") {
       const sortLabels = {
         nuevos: "Nuevos",
-        rating: "Mejor valorados",
         "precio-asc": "Precio ascendente",
         "precio-desc": "Precio descendente",
       };
@@ -3820,8 +3819,8 @@ export default function App() {
   useEffect(() => {
     if (typeof document === "undefined") return undefined;
     const hints = [
-      { rel: "preconnect", href: "https://images.unsplash.com", crossOrigin: "anonymous" },
-      { rel: "dns-prefetch", href: "https://images.unsplash.com" },
+      { rel: "preconnect", href: "https://ik.imagekit.io", crossOrigin: "anonymous" },
+      { rel: "dns-prefetch", href: "https://ik.imagekit.io" },
     ];
 
     const createdNodes = [];
@@ -8842,6 +8841,7 @@ export default function App() {
         <ErrorBoundary onReset={() => closeProductModal({ returnToCart: true })}>
           <Suspense fallback={null}>
             <ProductModal
+              distinctiveLabels={distinctiveLabels}
               mobileHeader={mobileStoreHeader}
               interactionSuspended={showUserAuth || showProfileModal || showProfileQuickMenu || legalModalState.open}
               product={projectCartStock(selectedProduct, cartStockSnapshot)}
@@ -9626,7 +9626,7 @@ export default function App() {
             <span className="badge badge-dark hero-badge">{storeSettings.heroBadgeText}</span>
             <h1 className="section-title hero-title" style={{ fontSize: "clamp(34px, 6vw, 64px)", marginTop: 18 }}>{activeHeroSlide?.title || "Nueva colección"}</h1>
             <p className="muted hero-copy" style={{ fontSize: 18, lineHeight: 1.8, maxWidth: 620 }}>
-              {activeHeroSlide?.subtitle || "Explora prendas versátiles y encuentra tu próximo look."}
+              {activeHeroSlide?.subtitle || "Mira los modelos, colores y tallas disponibles."}
             </p>
             <div className="hero-actions" style={{ marginTop: 20 }}>
               <a href="#coleccion" className="btn btn-primary">{storeSettings.primaryCtaText}</a>
@@ -9699,7 +9699,6 @@ export default function App() {
           <section id="coleccion" className="section-shell catalog-section">
             <div className="catalog-shell">
               <div className="catalog-head">
-                <p className="muted catalog-kicker">Catálogo</p>
                 <h2 className="catalog-title">Colección completa</h2>
               </div>
 
@@ -9790,7 +9789,6 @@ export default function App() {
                     options={[
                       { value: "destacados", label: "Destacados", triggerLabel: "Orden" },
                       { value: "nuevos", label: "Nuevos" },
-                      { value: "rating", label: "Mejor valorados" },
                       { value: "precio-asc", label: "Precio: menor a mayor", triggerLabel: "Precio ↑" },
                       { value: "precio-desc", label: "Precio: mayor a menor", triggerLabel: "Precio ↓" },
                     ]}
@@ -9864,6 +9862,7 @@ export default function App() {
                   <div className="empty-admin-note" style={{ gridColumn: "1 / -1" }}>{catalogError ? "El catálogo no está disponible por ahora." : products.length === 0 ? "Aún no hay prendas publicadas. Vuelve pronto para descubrir la colección." : "No encontramos productos con los filtros actuales. Prueba quitando un filtro o buscando otra palabra."}</div>
                 ) : paginatedProducts.map((product) => (
                   <ExternalMemoCatalogProductCard
+                    distinctiveLabels={distinctiveLabels}
                     key={product.id}
                     product={product}
                     selection={selections[product.id]}
@@ -9957,7 +9956,7 @@ export default function App() {
                         <div className="haute-glass-top-badge">
                           {hasDiscount ? (
                             <span className="haute-pill-discount">-{discountVal}%</span>
-                          ) : product.newArrival ? (
+                          ) : product.newArrival && distinctiveLabels.newArrival ? (
                             <span className="haute-pill-new">Nuevo</span>
                           ) : (
                             <span className="haute-pill-code">{itemCode}</span>

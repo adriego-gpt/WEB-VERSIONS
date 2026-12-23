@@ -330,9 +330,9 @@ function sanitizeStoreSettings(rawSettings = {}) {
     ? rawSettings.outerwearFinder
     : {};
   const outerwearDefaults = [
-    { id: "peluche", label: "Acolchado con peluche", description: "Calidez suave para días fríos", query: "peluche" },
-    { id: "reversible", label: "Gabardina reversible", description: "Dos estilos en una sola prenda", query: "reversible gabardina" },
-    { id: "ligera", label: "Chompa ligera", description: "Versátil para todos los días", query: "chompa" },
+    { id: "peluche", label: "Acolchado con peluche", description: "Con capucha de peluche, para los días más fríos", query: "peluche" },
+    { id: "reversible", label: "Gabardina reversible", description: "Se usa por los dos lados", query: "reversible gabardina" },
+    { id: "ligera", label: "Chompa ligera", description: "Más liviana, para todos los días", query: "chompa" },
   ];
   const outerwearOptions = sanitizeArray(outerwearSource.options, 3);
   const normalizeOuterwearText = (value, fallback, limit, paragraph = false) => {
@@ -363,11 +363,11 @@ function sanitizeStoreSettings(rawSettings = {}) {
     footerTitle: normalizeLine(rawSettings?.footerTitle || "").slice(0, 120),
     footerText: sanitizeParagraph(rawSettings?.footerText || "").slice(0, 320),
     outerwearFinder: {
-      title: normalizeOuterwearText(outerwearSource.title, "Encuentra tu abrigo ideal", 100),
-      description: normalizeOuterwearText(outerwearSource.description, "Elige el estilo que buscas y te mostraremos las prendas disponibles.", 240, true),
+      title: normalizeOuterwearText(outerwearSource.title, "¿Qué abrigo buscas?", 100),
+      description: normalizeOuterwearText(outerwearSource.description, "Elige un estilo y te mostramos lo que hay en la tienda.", 240, true),
       image: safeOuterwearImage || "/editorial/outerwear-finder.png",
       imageAlt: normalizeOuterwearText(outerwearSource.imageAlt, "Tres modelos luciendo una gabardina, un acolchado con peluche y una chompa ligera", 180),
-      primaryCta: normalizeOuterwearText(outerwearSource.primaryCta, "Ver mi selección", 60),
+      primaryCta: normalizeOuterwearText(outerwearSource.primaryCta, "Ver estas prendas", 60),
       secondaryCta: normalizeOuterwearText(outerwearSource.secondaryCta, "Ver catálogo completo", 60),
       options: outerwearDefaults.map((fallback, index) => {
         const option = outerwearOptions.find((entry) => entry?.id === fallback.id) || outerwearOptions[index] || {};

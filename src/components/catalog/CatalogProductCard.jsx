@@ -37,6 +37,7 @@ export function CatalogProductCard({
   onAddToCart,
   onToggleFavorite,
   isFavorite,
+  distinctiveLabels,
   isAdmin,
   onEdit,
   onDelete,
@@ -55,7 +56,7 @@ export function CatalogProductCard({
   const currentImage = currentImages[0] || FALLBACK_IMAGE;
   const { pending: imagePending, markReady: markImageReady } = useImagePending(currentImage);
   const discount = discountPercent(product.price, product.oldPrice);
-  const badgeKinds = getProductBadgeKinds(product, discount);
+  const badgeKinds = getProductBadgeKinds(product, discount, distinctiveLabels);
   const badges = badgeKinds.map((badgeKind) => {
     if (badgeKind === "offer") return <span key="offer" className="badge badge-offer">Oferta -{discount}%</span>;
     if (badgeKind === "featured") return <span key="featured" className="badge badge-dark">Destacado</span>;

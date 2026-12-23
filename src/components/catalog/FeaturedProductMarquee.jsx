@@ -262,7 +262,7 @@ export function FeaturedProductMarquee({ products = [], catalogReady, onOpenDeta
     <section id="destacados" ref={sectionRef} className="section-shell featured-runway-section" aria-labelledby="featured-runway-title">
       <div className="container featured-runway-header">
         <h2 id="featured-runway-title">Productos destacados</h2>
-        <p>Explora la selección de la tienda.</p>
+        <p>Toca una prenda para ver sus colores y tallas.</p>
       </div>
 
       {!catalogReady ? (

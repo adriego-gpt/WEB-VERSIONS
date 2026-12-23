@@ -117,7 +117,7 @@ test("the storefront defers the animation runtime until a modal actually needs i
 
 test("product assurances can wrap inside narrow mobile and tablet columns", () => {
   const css = readFileSync(new URL("../../src/App.css", import.meta.url), "utf8");
-  const subtitle = css.match(/\.trust-subtitle\s*\{([^}]+)\}/)?.[1];
-  assert.match(subtitle, /white-space:\s*normal/);
-  assert.match(subtitle, /max-width:\s*100%/);
+  const row = css.match(/\.product-modal-conditions > div\s*\{([^}]+)\}/)?.[1];
+  assert.match(row, /grid-template-columns:\s*104px minmax\(0, 1fr\)/);
+  assert.doesNotMatch(row, /nowrap/);
 });
