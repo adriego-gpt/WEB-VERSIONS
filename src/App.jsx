@@ -3434,6 +3434,20 @@ export default function App() {
     };
   }, [heroSlides.length, heroAutoplayDelayMs, shouldPauseHeroAutoplay]);
 
+  // Descarga la siguiente portada antes de mostrarla para que el cambio no deje un hueco.
+  const nextHeroImage = heroSlides.length > 1 ? heroSlides[(heroIndex + 1) % heroSlides.length]?.image || "" : "";
+  useEffect(() => {
+    if (!nextHeroImage || typeof Image === "undefined") return undefined;
+    const timer = window.setTimeout(() => {
+      const preloaded = new Image();
+      preloaded.decoding = "async";
+      preloaded.sizes = "(max-width: 900px) 100vw, 54vw";
+      preloaded.srcset = getResponsiveImageSources(nextHeroImage, [480, 768, 960, 1280]) || "";
+      preloaded.src = nextHeroImage;
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [nextHeroImage]);
+
   useEffect(() => {
     if (heroIndex >= heroSlides.length) {
       setHeroIndex(0);
